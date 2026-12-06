@@ -7,9 +7,15 @@ module Micrate
     def self.drop_database
       url = Micrate.connection_url || ENV["DATABASE_URL"]? || raise "DATABASE_URL not set"
       if url.starts_with? "sqlite3:"
-        path = url.gsub("sqlite3:", "")
-        File.delete(path)
-        Log.info { "Deleted file #{path}" }
+        # Read the path the way the migration lock does, so the lock file found
+        # here is the one a run created.
+        path = Micrate::DB::Sqlite3.new(url).database_path
+        if path
+          File.delete(path)
+          # The lock file beside the database belongs to it, so it goes too.
+          File.delete?("#{path}.micrate-lock")
+          Log.info { "Deleted file #{path}" }
+        end
       else
         root_url, name = extract_schema_name url
         runner = Micrate::Runner.new(root_url)

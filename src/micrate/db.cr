@@ -60,6 +60,9 @@ module Micrate
       0
     end
 
+    # `up`, `down` and `redo` read the version, plan and migrate while holding
+    # the database-wide migration lock. A run that had to wait reads the version
+    # the other run left, so a migration never runs twice.
     def up(db)
       all_migrations = Micrate.migrations_by_version
 
@@ -68,28 +71,47 @@ module Micrate
         return
       end
 
-      current = dbversion(db)
-      target = all_migrations.keys.sort!.last
-      migrate(all_migrations, current, target, db)
+      with_migration_lock(db) do |connection|
+        current = dbversion(connection)
+        target = all_migrations.keys.sort!.last
+        migrate(all_migrations, current, target, connection)
+      end
     end
 
     def down(db)
       all_migrations = Micrate.migrations_by_version
 
-      current = dbversion(db)
-      target = Micrate.previous_version(current, all_migrations.keys)
-      migrate(all_migrations, current, target, db)
+      with_migration_lock(db) do |connection|
+        current = dbversion(connection)
+        target = Micrate.previous_version(current, all_migrations.keys)
+        migrate(all_migrations, current, target, connection)
+      end
     end
 
     def redo(db)
       all_migrations = Micrate.migrations_by_version
 
-      current = dbversion(db)
-      previous = Micrate.previous_version(current, all_migrations.keys)
+      with_migration_lock(db) do |connection|
+        current = dbversion(connection)
+        previous = Micrate.previous_version(current, all_migrations.keys)
 
-      if migrate(all_migrations, current, previous, db) == :success
-        migrate(all_migrations, previous, current, db)
+        if migrate(all_migrations, current, previous, connection) == :success
+          migrate(all_migrations, previous, current, connection)
+        end
       end
+    end
+
+    # A database lock belongs to one connection, and a `DB::Database` hands
+    # each statement whichever pooled connection is free. Check one connection
+    # out and run the whole migration on it.
+    private def with_migration_lock(db : ::DB::Database, &)
+      db.using_connection do |connection|
+        dialect.with_migration_lock(connection) { yield connection }
+      end
+    end
+
+    private def with_migration_lock(connection : ::DB::Connection, &)
+      dialect.with_migration_lock(connection) { yield connection }
     end
 
     def migration_status(db) : Hash(Migration, Time?)
