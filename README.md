@@ -139,7 +139,8 @@ Micrate also stops, before changing anything, when:
 
 - two migration files carry the same version (`Micrate::DuplicateMigrationVersion`
   names both files), which happens when two branches each add a migration in
-  the same second;
+  the same second. Rename the file whose version is not yet in
+  `micrate_db_version`, so the one that already ran keeps its history;
 - `down` or `redo` is asked to roll back a version whose file is gone
   (`Micrate::MissingMigrationFile`).
 

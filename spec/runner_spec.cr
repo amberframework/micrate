@@ -152,7 +152,7 @@ end
 Spectator.describe Micrate::Runner do
   describe "#down" do
     context "when an applied version below the current one has no file" do
-      it "rolls back the current version and reports the version the database is really at" do
+      it "rolls back the current version, then refuses to roll back the version whose file is gone" do
         with_a_temporary_project do |runner, database|
           write_migration(20260101000000, "CREATE TABLE authors (id INTEGER);", "DROP TABLE authors;")
           write_migration(20260102000000, "CREATE TABLE books (id INTEGER);", "DROP TABLE books;")
@@ -164,6 +164,13 @@ Spectator.describe Micrate::Runner do
 
           expect(list_of_table_names(database)).not_to contain("reviews")
           expect(list_of_table_names(database)).to contain("books")
+          expect(runner.dbversion(database)).to eq(20260102000000)
+
+          # The next rollback is the one that needs the missing file. It used
+          # to find nothing to do and report success.
+          error = error_raised_by(Micrate::MissingMigrationFile) { runner.down(database) }
+
+          expect(error.migration_version).to eq(20260102000000)
           expect(runner.dbversion(database)).to eq(20260102000000)
         end
       end
