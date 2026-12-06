@@ -18,11 +18,14 @@ module Micrate
 
     migration_template = "\
 -- +micrate Up
--- SQL in section 'Up' is executed when this migration is applied
-
+-- SQL in section 'Up' is executed when this migration is applied.
+-- Replace the placeholder below; a section needs at least one statement.
+SELECT 1;
 
 -- +micrate Down
--- SQL section 'Down' is executed when this migration is rolled back
+-- SQL section 'Down' is executed when this migration is rolled back.
+-- Replace the placeholder below; a section needs at least one statement.
+SELECT 1;
 "
 
     Dir.mkdir_p dir
@@ -88,7 +91,7 @@ module Micrate
       # return value must reflect that no migrations have been applied.
       0
     else
-      raise "no previous version found"
+      raise NoPreviousVersion.new
     end
   end
 
@@ -141,13 +144,5 @@ module Micrate
     end
 
     0
-  end
-
-  class UnorderedMigrationsException < Exception
-    getter :versions
-
-    def initialize(@versions : Array(Int64))
-      super()
-    end
   end
 end

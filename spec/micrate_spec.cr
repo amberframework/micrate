@@ -91,3 +91,31 @@ def sample_migrations
     20160523142316 => true,
   }
 end
+
+Spectator.describe Micrate do
+  describe ".create" do
+    it "writes a migration that up and down both accept" do
+      with_a_temporary_project do |runner, database|
+        Micrate.create("add_authors", Micrate.migrations_dir, Time.utc(2026, 1, 1))
+
+        runner.up(database)
+        expect(runner.dbversion(database)).to eq(20260101000000)
+
+        runner.down(database)
+        expect(runner.dbversion(database)).to eq(0)
+      end
+    end
+  end
+
+  describe "errors" do
+    it "raises errors under Micrate::Error for unordered migrations, a missing version and nothing to roll back" do
+      expect { Micrate.migration_plan({20160101120000_i64 => false, 20160101130000_i64 => true}, 20160101130000_i64, 20160101130000_i64, :forward) }.to raise_error(Micrate::Error)
+      expect(Micrate::UnorderedMigrationsException.new([1_i64])).to be_a(Micrate::Error)
+
+      with_a_temporary_project do |runner, database|
+        expect { Micrate::Migration.from_version(99999999999999) }.to raise_error(Micrate::MigrationNotFound, "Migration 99999999999999 not found")
+        expect { runner.down(database) }.to raise_error(Micrate::NoPreviousVersion, "no previous version found")
+      end
+    end
+  end
+end
