@@ -34,6 +34,9 @@ jobs:
       # while the command-line tool does not compile.
       - name: Compile every entry point
         run: scripts/compile_entry_points.sh
+      # The Makefile is a second way to build the tool, and nothing else runs it.
+      - name: Build the command-line tool with make
+        run: make build CRYSTAL=crystal
       - name: Install pinned amber-lsp
         run: scripts/install_pinned_amber_lsp.sh
       - name: Check every source file with amber-lsp

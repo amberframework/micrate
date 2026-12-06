@@ -1,4 +1,8 @@
 PREFIX=/usr/local
+# The compiler and dependency tool to build with; override on the command
+# line, for example `make build CRYSTAL=crystal SHARDS=shards`.
+CRYSTAL ?= crystal-alpha
+SHARDS ?= shards-alpha
 INSTALL_DIR=$(PREFIX)/bin
 MICRATE_SYSTEM=$(INSTALL_DIR)/micrate
 
@@ -11,11 +15,11 @@ all: build
 build: lib $(MICRATE)
 
 lib:
-	@shards install --production
+	@$(SHARDS) install --production
 
 $(MICRATE): $(MICRATE_SOURCES) | $(OUT_DIR)
 	@echo "Building micrate in $@"
-	@crystal build -o $@ src/micrate-bin.cr -p --no-debug
+	@$(CRYSTAL) build -o $@ src/micrate-cli.cr -p --no-debug
 
 $(OUT_DIR) $(INSTALL_DIR):
 	 @mkdir -p $@

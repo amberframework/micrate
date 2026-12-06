@@ -1,6 +1,15 @@
 require "./spec_helper"
+require "yaml"
 
 Spectator.describe Micrate do
+  describe "VERSION" do
+    it "matches the version in shard.yml" do
+      version_in_shard_yml = YAML.parse(File.read(File.join(__DIR__, "..", "shard.yml")))["version"].as_s
+
+      Micrate::VERSION.should eq(version_in_shard_yml)
+    end
+  end
+
   describe "dbversion" do
     it "returns 0 if table is empty" do
       rows = [] of {Int64, Bool}
