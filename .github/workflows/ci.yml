@@ -64,6 +64,10 @@ jobs:
         run: scripts/exercise_cli.sh
         env:
           DATABASE_URL: sqlite3:./micrate_ci.sqlite3
+      - name: Run two migrations at once against SQLite
+        run: scripts/exercise_concurrent_runs.sh
+        env:
+          DATABASE_URL: sqlite3:./micrate_ci.sqlite3
 
   # Each database behaves differently: transactions around schema changes,
   # timestamp precision and SQL dialect. The specs never connect to one, so this
@@ -119,8 +123,16 @@ jobs:
         run: scripts/exercise_cli.sh
         env:
           DATABASE_URL: postgres://postgres:micrate@localhost:5432/micrate_ci # secret-scan-gate:allow (local CI service credential)
+      - name: Run two migrations at once against PostgreSQL
+        run: scripts/exercise_concurrent_runs.sh
+        env:
+          DATABASE_URL: postgres://postgres:micrate@localhost:5432/micrate_ci # secret-scan-gate:allow (local CI service credential)
       - name: Run the command-line tool against MySQL
         run: scripts/exercise_cli.sh
+        env:
+          DATABASE_URL: mysql://root:micrate@127.0.0.1:3306/micrate_ci # secret-scan-gate:allow (local CI service credential)
+      - name: Run two migrations at once against MySQL
+        run: scripts/exercise_concurrent_runs.sh
         env:
           DATABASE_URL: mysql://root:micrate@127.0.0.1:3306/micrate_ci # secret-scan-gate:allow (local CI service credential)
 
