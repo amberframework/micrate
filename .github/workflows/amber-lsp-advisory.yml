@@ -1,0 +1,36 @@
+name: amber-lsp advisory
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changed_lines:
+    name: amber-lsp on changed lines (advisory)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Findings stay advisory through --advisory, which exits 0 on findings.
+    # A failed download, a hash mismatch or a checker exit 2 still fails this
+    # job, so a broken linter reads red. The job is not a required check.
+    steps:
+      - name: Download source with history for the changed-line comparison
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install the pinned, hash-verified amber-lsp release
+        # The same script and release the required lint job uses, so both
+        # jobs judge a pull request with one linter.
+        run: scripts/install_pinned_amber_lsp.sh
+      - name: Check changed lines
+        run: >-
+          amber-lsp check
+          --since "origin/$GITHUB_BASE_REF"
+          --format github
+          --advisory

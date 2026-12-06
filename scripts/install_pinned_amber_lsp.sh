@@ -3,9 +3,9 @@
 # is verified against the hash below, so a changed release asset stops the run.
 set -euo pipefail
 
-amber_cli_release=v2.0.10
+amber_cli_release=v2.0.21
 archive_name=amber_cli-linux-x86_64.tar.gz
-archive_sha256=54d19a30a650ad46962f1f6a122e7aa4c3144254db9ddd9348bc3c6dea2b20fa
+archive_sha256=fa519320b08ff126705e558fe679c169d6e7198124dabbef2ccce6e38b8455f9
 install_root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/micrate-pinned-amber-lsp"
 
 mkdir -p "$install_root"
