@@ -91,3 +91,44 @@ def sample_migrations
     20160523142316 => true,
   }
 end
+
+Spectator.describe Micrate do
+  describe ".migrations_by_version" do
+    it "raises when two files carry one version and names both files" do
+      with_a_temporary_project do |_runner, _database|
+        write_migration_file(20260101000000, "-- +micrate Up\nSELECT 1;\n")
+        File.write("db/migrations/20260101000000_other_branch.sql", "-- +micrate Up\nSELECT 2;\n")
+
+        error = error_raised_by(Micrate::DuplicateMigrationVersion) { Micrate.migrations_by_version }
+
+        expect(error.migration_version).to eq(20260101000000)
+        expect(error.list_of_file_names).to eq(["20260101000000_example.sql", "20260101000000_other_branch.sql"])
+        expect(error.message.to_s).to contain("20260101000000_example.sql and 20260101000000_other_branch.sql")
+      end
+    end
+
+    it "returns every file by its version when the versions differ" do
+      with_a_temporary_project do |_runner, _database|
+        write_migration(20260101000000, "SELECT 1;")
+        write_migration(20260102000000, "SELECT 2;")
+
+        expect(Micrate.migrations_by_version.keys.sort!).to eq([20260101000000, 20260102000000])
+      end
+    end
+  end
+
+  describe ".extract_applied_versions" do
+    it "returns the versions whose newest history row says applied" do
+      rows = [
+        {20160101140000, false},
+        {20160101140000, true},
+        {20160101130000, true},
+        {20160101120000, true},
+        {20160101120000, false},
+        {20160101120000, true},
+      ] of {Int64, Bool}
+
+      Micrate.extract_applied_versions(rows).should eq([20160101130000, 20160101120000])
+    end
+  end
+end

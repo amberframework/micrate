@@ -52,12 +52,17 @@ module Micrate
       end
     end
 
+    # The current version. Creates the history table when the database has
+    # none; any other failure to read the table is raised as the driver
+    # reports it.
     def dbversion(db)
+      unless dialect.has_the_migrations_table?(db)
+        create_migrations_table(db)
+        return 0
+      end
+
       rows = get_versions_last_first_order(db)
       Micrate.extract_dbversion(rows)
-    rescue Exception
-      create_migrations_table(db)
-      0
     end
 
     def up(db)
@@ -77,7 +82,7 @@ module Micrate
       all_migrations = Micrate.migrations_by_version
 
       current = dbversion(db)
-      target = Micrate.previous_version(current, all_migrations.keys)
+      target = version_to_return_to(current, all_migrations, db)
       migrate(all_migrations, current, target, db)
     end
 
@@ -85,7 +90,7 @@ module Micrate
       all_migrations = Micrate.migrations_by_version
 
       current = dbversion(db)
-      previous = Micrate.previous_version(current, all_migrations.keys)
+      previous = version_to_return_to(current, all_migrations, db)
 
       if migrate(all_migrations, current, previous, db) == :success
         migrate(all_migrations, previous, current, db)
@@ -104,6 +109,20 @@ module Micrate
           ret[m] = get_migration_status(m, db)
         end
       end
+    end
+
+    # The version a rollback of `current` leaves the database at: the newest
+    # applied version below it in the history table, or 0. The history decides,
+    # so an applied version whose file is gone is still counted.
+    private def version_to_return_to(current : Int, all_migrations : Hash(Int64, Migration), db)
+      # With nothing applied, `previous_version` raises as it always has.
+      return Micrate.previous_version(current, all_migrations.keys) if current == 0
+
+      raise MissingMigrationFile.new(current.to_i64) unless all_migrations.has_key?(current)
+
+      list_of_applied_versions = Micrate.extract_applied_versions(get_versions_last_first_order(db))
+      list_of_earlier_applied_versions = list_of_applied_versions.select { |version| version < current }
+      list_of_earlier_applied_versions.max? || 0_i64
     end
 
     private def migrate(all_migrations : Hash(Int, Migration), current : Int, target : Int, db)

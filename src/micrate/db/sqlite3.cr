@@ -14,6 +14,10 @@ module Micrate::DB
             );")
     end
 
+    def has_the_migrations_table?(db) : Bool
+      db.query_one("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'micrate_db_version'", as: Int64) > 0
+    end
+
     def query_migration_status(migration, db)
       # The newest history row decides whether this migration counts as applied.
       # Sort by id, the order the rows were written, as `dbversion` does. tstamp

@@ -10,6 +10,10 @@ module Micrate::DB
               );")
     end
 
+    def has_the_migrations_table?(db) : Bool
+      db.query_one("SELECT to_regclass('micrate_db_version') IS NOT NULL", as: Bool)
+    end
+
     def query_migration_status(migration, db)
       # The newest history row decides whether this migration counts as applied.
       # Sort by id, the order the rows were written, as `dbversion` does. tstamp
