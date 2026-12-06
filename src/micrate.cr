@@ -1,5 +1,4 @@
 require "log"
-
 require "./micrate/*"
 
 module Micrate
@@ -11,60 +10,6 @@ module Micrate
 
   def self.migrations_dir
     File.join(db_dir, "migrations")
-  end
-
-  def self.dbversion(db)
-    rows = DB.get_versions_last_first_order(db)
-    extract_dbversion(rows)
-  rescue Exception
-    DB.create_migrations_table(db)
-    0
-  end
-
-  def self.up(db)
-    all_migrations = migrations_by_version
-
-    if all_migrations.size == 0
-      Log.warn { "No migrations found!" }
-      return
-    end
-
-    current = dbversion(db)
-    target = all_migrations.keys.sort!.last
-    migrate(all_migrations, current, target, db)
-  end
-
-  def self.down(db)
-    all_migrations = migrations_by_version
-
-    current = dbversion(db)
-    target = previous_version(current, all_migrations.keys)
-    migrate(all_migrations, current, target, db)
-  end
-
-  def self.redo(db)
-    all_migrations = migrations_by_version
-
-    current = dbversion(db)
-    previous = previous_version(current, all_migrations.keys)
-
-    if migrate(all_migrations, current, previous, db) == :success
-      migrate(all_migrations, previous, current, db)
-    end
-  end
-
-  def self.migration_status(db) : Hash(Migration, Time?)
-    # ensure that migration table exists
-    dbversion(db)
-    migration_status(migrations_by_version.values, db)
-  end
-
-  def self.migration_status(migrations : Array(Migration), db) : Hash(Migration, Time?)
-    ({} of Migration => Time?).tap do |ret|
-      migrations.each do |m|
-        ret[m] = DB.get_migration_status(m, db)
-      end
-    end
   end
 
   def self.create(name, dir, time)
@@ -86,47 +31,40 @@ module Micrate
     filename
   end
 
-  def self.connection_url=(connection_url)
-    DB.connection_url = connection_url
+  @@connection_url : String? = nil
+
+  # The URL set with `connection_url=`, or else `DATABASE_URL` as it is when
+  # this is called, so an app may set the variable after requiring micrate.
+  def self.connection_url : String?
+    @@connection_url || ENV["DATABASE_URL"]?
   end
 
-  # ---------------------------------
-  # Private
-  # ---------------------------------
+  def self.connection_url=(connection_url : String?)
+    @@connection_url = connection_url
+  end
 
-  private def self.migrate(all_migrations : Hash(Int, Migration), current : Int, target : Int, db)
-    direction = current < target ? :forward : :backwards
+  def self.default_runner : Runner
+    Runner.new(connection_url)
+  end
 
-    status = migration_status(all_migrations.values, db)
-    plan = migration_plan(status, current, target, direction)
+  def self.dbversion(db)
+    default_runner.dbversion(db)
+  end
 
-    if plan.empty?
-      Log.info { "No migrations to run. current version: #{current}" }
-      return :nop
-    end
+  def self.up(db)
+    default_runner.up(db)
+  end
 
-    Log.info { "Migrating db, current version: #{current}, target: #{target}" }
+  def self.down(db)
+    default_runner.down(db)
+  end
 
-    plan.each do |version|
-      migration = all_migrations[version]
+  def self.redo(db)
+    default_runner.redo(db)
+  end
 
-      # Wrap migration in a transaction
-      db.transaction do |tx|
-        migration.statements(direction).each do |stmt|
-          tx.connection.exec(stmt)
-        end
-
-        DB.record_migration(migration, direction, tx.connection)
-
-        tx.commit
-        Log.info { "OK   #{migration.name}" }
-      rescue e : Exception
-        tx.rollback
-        Log.error(exception: e) { "An error occurred executing migration #{migration.version}." }
-        return :error
-      end
-    end
-    :success
+  def self.migration_status(db)
+    default_runner.migration_status(db)
   end
 
   private def self.verify_unordered_migrations(current, status : Hash(Int, Bool))
@@ -138,7 +76,7 @@ module Micrate
     end
   end
 
-  private def self.previous_version(current, all_versions)
+  def self.previous_version(current, all_versions)
     all_previous = all_versions.select { |version| version < current }
     if !all_previous.empty?
       return all_previous.max
@@ -154,7 +92,7 @@ module Micrate
     end
   end
 
-  private def self.migrations_by_version
+  def self.migrations_by_version
     Dir.entries(migrations_dir)
       .select { |name| File.file? File.join(migrations_dir, name) }
       .select { |name| /^\d+.+\.sql$/ =~ name }

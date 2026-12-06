@@ -112,6 +112,13 @@ Micrate::DB.connection_url = "postgresql://..."
 Micrate::Cli.run
 ```
 
+To run migrations from your own code without the CLI, give a `Micrate::Runner` its own connection URL:
+
+```crystal
+runner = Micrate::Runner.new("postgresql://...")
+runner.connect { |db| runner.up(db) }
+```
+
 ## Contributing
 
 1. Fork it ( https://github.com/amberframework/micrate/fork )
