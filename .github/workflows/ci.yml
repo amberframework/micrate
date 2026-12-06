@@ -34,9 +34,6 @@ jobs:
       # while the command-line tool does not compile.
       - name: Compile every entry point
         run: scripts/compile_entry_points.sh
-      # The Makefile is a second way to build the tool, and nothing else runs it.
-      - name: Build the command-line tool with make
-        run: make build CRYSTAL=crystal
       - name: Install pinned amber-lsp
         run: scripts/install_pinned_amber_lsp.sh
       - name: Check every source file with amber-lsp
@@ -126,6 +123,18 @@ jobs:
         run: scripts/exercise_cli.sh
         env:
           DATABASE_URL: mysql://root:micrate@127.0.0.1:3306/micrate_ci # secret-scan-gate:allow (local CI service credential)
+      # The Makefile is a second way to build the tool, and nothing else runs it.
+      # Starting without lib/ and bin/ proves `make build` installs the database
+      # drivers itself, and running the result proves the drivers are compiled in.
+      - name: Build with make from a clean tree and run the result
+        run: |
+          rm -rf lib bin
+          make build CRYSTAL=crystal
+          test "$(DATABASE_URL=sqlite3:./micrate_make_build.sqlite3 bin/micrate dbversion)" = "0"
+          export DATABASE_URL=postgres://postgres:micrate@localhost:5432/micrate_make_build # secret-scan-gate:allow (local CI service credential)
+          bin/micrate create
+          test "$(bin/micrate dbversion)" = "0"
+          bin/micrate drop
 
   # Applications get Micrate through shards, and its bin/micrate compiles the
   # command-line tool on first use. A defect there reaches users without

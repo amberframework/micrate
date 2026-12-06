@@ -8,6 +8,13 @@ Spectator.describe Micrate do
 
       Micrate::VERSION.should eq(version_in_shard_yml)
     end
+
+    it "is the bare version when shard.yml quotes it or adds a comment" do
+      Micrate.version_declared_in("name: micrate\nversion: \"0.16.0\"\n").should eq("0.16.0")
+      Micrate.version_declared_in("name: micrate\nversion: '0.16.0' # bump\n").should eq("0.16.0")
+      Micrate.version_declared_in("name: micrate\nversion: 0.16.0-beta.1 # bump\n").should eq("0.16.0-beta.1")
+      Micrate.version_declared_in("name: micrate\nversion: 0.15.1\n").should eq("0.15.1")
+    end
   end
 
   describe "dbversion" do

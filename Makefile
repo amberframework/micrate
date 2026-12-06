@@ -1,8 +1,8 @@
 PREFIX=/usr/local
 # The compiler and dependency tool to build with; override on the command
-# line, for example `make build CRYSTAL=crystal SHARDS=shards`.
+# line, for example `make build CRYSTAL=crystal`.
 CRYSTAL ?= crystal-alpha
-SHARDS ?= shards-alpha
+SHARDS ?= minecart
 INSTALL_DIR=$(PREFIX)/bin
 MICRATE_SYSTEM=$(INSTALL_DIR)/micrate
 
@@ -14,8 +14,12 @@ all: build
 
 build: lib $(MICRATE)
 
+# The database drivers are development dependencies, and the command-line tool
+# compiles in each driver it finds under lib/, so every locked dependency is
+# installed. Phony, so an empty or stale lib/ never passes for an installed one.
+.PHONY: lib
 lib:
-	@$(SHARDS) install --production
+	@$(SHARDS) install --frozen --skip-postinstall --skip-executables --skip-ai-docs --skip-ai-assistant
 
 $(MICRATE): $(MICRATE_SOURCES) | $(OUT_DIR)
 	@echo "Building micrate in $@"
