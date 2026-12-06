@@ -108,8 +108,15 @@ This allows you to programatically use micrate's features. You'll see the `Micra
 require "micrate"
 require "pg"
 
-ENV["DATABASE_URL"] = "postgresql://..."
+Micrate::DB.connection_url = "postgresql://..."
 Micrate::Cli.run
+```
+
+To run migrations from your own code without the CLI, give a `Micrate::Runner` its own connection URL:
+
+```crystal
+runner = Micrate::Runner.new("postgresql://...")
+runner.connect { |db| runner.up(db) }
 ```
 
 ## Contributing

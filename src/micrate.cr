@@ -121,6 +121,9 @@ module Micrate
     end
   end
 
+  # The most recent record for each migration specifies
+  # whether it has been applied or rolled back.
+  # The first version we find that has been applied is the current version.
   def self.extract_dbversion(rows)
     to_skip = [] of Int64
 
