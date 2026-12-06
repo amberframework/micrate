@@ -205,6 +205,10 @@ jobs:
       - name: Compile the API card probes
         working-directory: micrate
         run: scripts/compile_api_card_probes.sh
+      # The specs run migrations against a real SQLite database, and this build
+      # image ships without the SQLite library the driver links to.
+      - name: Install the SQLite library the specs link to
+        run: apt-get update && apt-get install --yes --no-install-recommends libsqlite3-dev
       - name: Run specs
         working-directory: micrate
         run: crystal spec
