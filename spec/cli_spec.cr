@@ -1,47 +1,27 @@
 require "./spec_helper"
 
 Spectator.describe Micrate::Cli do
-  # mock File do
-  #   stub self.delete(path : Path | String) { nil }
-  # end
+  # The process exit code itself is checked by scripts/exercise_cli.sh, which
+  # runs the built command-line tool against every database. `Cli.run` turns
+  # any error raised here into exit status 1.
+  describe ".run_up" do
+    it "raises when a SQL statement fails and stops before later migrations" do
+      with_a_temporary_project do |_runner, database|
+        write_migration(20260101000000, "CREATE TABLE authors (id INTEGER);")
+        write_migration(20260102000000, "CREATE TABLE broken (((;")
+        write_migration(20260103000000, "CREATE TABLE books (id INTEGER);")
+        Micrate.connection_url = SQLITE_URL_OF_THE_TEMPORARY_PROJECT
 
-  # mock Micrate::DB do
-  #   stub self.connect() { nil }
-  # end
+        begin
+          error = error_raised_by(Micrate::MigrationFailed) { Micrate::Cli.run_up }
 
-  # describe "#drop_database" do
-  #   context "sqlite3" do
-  #     it "deletes the file" do
-  #       Micrate::DB.connection_url = "sqlite3:myfile"
-  #       Micrate::Cli.drop_database
-  #       expect(File).to have_received(:delete).with("myfile")
-  #     end
-  #   end
-
-  #   context "postgres" do
-  #     it "calls drop database" do
-  #       Micrate::DB.connection_url = "postgres://user:pswd@host:5432/database"
-  #       Micrate::Cli.drop_database
-  #       expect(Micrate::DB).to have_received(:connect)
-  #     end
-  #   end
-  # end
-
-  # describe "#create_database" do
-  #   context "sqlite3" do
-  #     it "doesn't call connect" do
-  #       Micrate::DB.connection_url = "sqlite3:myfile"
-  #       Micrate::Cli.create_database
-  #       expect(Micrate::DB).not_to have_received(:connect)
-  #     end
-  #   end
-
-  #   context "postgres" do
-  #     it "calls connect" do
-  #       Micrate::DB.connection_url = "postgres://user:pswd@host:5432/database"
-  #       Micrate::Cli.create_database
-  #       expect(Micrate::DB).to have_received(:connect)
-  #     end
-  #   end
-  # end
+          expect(error.migration_version).to eq(20260102000000)
+          expect(list_of_table_names(database)).to contain("authors")
+          expect(list_of_table_names(database)).not_to contain("books")
+        ensure
+          Micrate.connection_url = nil
+        end
+      end
+    end
+  end
 end

@@ -119,24 +119,30 @@ module Micrate
 
       Log.info { "Migrating db, current version: #{current}, target: #{target}" }
 
-      plan.each do |version|
+      # Read every planned file before running any, so a file that cannot be
+      # run stops the whole pass while the database is still untouched.
+      list_of_planned_migrations = plan.map do |version|
         migration = all_migrations[version]
+        {migration, migration.statements(direction)}
+      end
 
-        # Wrap migration in a transaction
-        db.transaction do |tx|
-          migration.statements(direction).each do |stmt|
-            tx.connection.exec(stmt)
+      list_of_planned_migrations.each do |migration, list_of_statements|
+        begin
+          # Wrap migration in a transaction
+          db.transaction do |tx|
+            list_of_statements.each do |stmt|
+              tx.connection.exec(stmt)
+            end
+
+            record_migration(migration, direction, tx.connection)
           end
-
-          record_migration(migration, direction, tx.connection)
-
-          tx.commit
-          Log.info { "OK   #{migration.name}" }
-        rescue e : Exception
-          tx.rollback
-          Log.error(exception: e) { "An error occurred executing migration #{migration.version}." }
-          return :error
+        rescue error : Exception
+          # Drivers raise their own classes (not all under ::DB::Error), so
+          # every failure is wrapped; the driver's error stays as the cause.
+          raise MigrationFailed.new(migration.version, migration.name, error)
         end
+
+        Log.info { "OK   #{migration.name}" }
       end
       :success
     end
