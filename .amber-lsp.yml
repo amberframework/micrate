@@ -7,10 +7,13 @@ custom_rules:
     description: Raise a named error from Micrate's own hierarchy
     # A string raises plain Exception, so an application can only catch this
     # failure by also catching every other failure in its program. The pattern
-    # skips `{% raise %}`, which is a compile-time message to the programmer.
+    # skips `{% raise %}`, which is a compile-time message to the programmer,
+    # by allowing a `{` before `raise` only when no `%` follows it. It avoids
+    # lookahead because amber-lsp releases since 2.0.21 use the Mica regex
+    # engine, which rejects lookahead and would fail every file.
     severity: warning
     applies_to: ["src/micrate.cr", "src/micrate/**"]
-    pattern: '^(?!.*\{%)[^#]*\braise\s*\(?\s*"'
+    pattern: '^(?:[^#{]|\{[^%])*\braise\s*\(?\s*"'
     message: "Raise a named error class, so callers can rescue this failure on its own."
 
   - id: library/environment-read
