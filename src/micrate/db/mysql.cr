@@ -2,8 +2,9 @@ module Micrate::DB
   class Mysql < Dialect
     # MySQL lock names are shared by every database on the server, so the name
     # includes the current database. Runs against different databases on one
-    # server then never wait on each other.
-    MIGRATION_LOCK_NAME_SQL = "CONCAT('micrate:', DATABASE())"
+    # server then never wait on each other. MySQL caps a lock name at 64
+    # characters, so the name carries an MD5 of the database name, 40 in all.
+    MIGRATION_LOCK_NAME_SQL = "CONCAT('micrate:', MD5(DATABASE()))"
 
     def with_migration_lock(connection : ::DB::Connection, &)
       unless connection.scalar("SELECT GET_LOCK(#{MIGRATION_LOCK_NAME_SQL}, 0)") == 1
@@ -17,7 +18,7 @@ module Micrate::DB
       begin
         yield
       ensure
-        connection.exec("DO RELEASE_LOCK(#{MIGRATION_LOCK_NAME_SQL})")
+        release_migration_lock { connection.exec("DO RELEASE_LOCK(#{MIGRATION_LOCK_NAME_SQL})") }
       end
     end
 

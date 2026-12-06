@@ -217,10 +217,6 @@ jobs:
       - name: Compile the API card probes
         working-directory: micrate
         run: scripts/compile_api_card_probes.sh
-      - name: Install the SQLite library the lock specs link against
-        # The build image ships no SQLite, and spec/migration_lock_spec.cr opens a
-        # real SQLite database to prove the lock file is held and released.
-        run: apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev
       - name: Run specs
         working-directory: micrate
         run: crystal spec

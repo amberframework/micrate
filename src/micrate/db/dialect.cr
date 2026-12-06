@@ -18,6 +18,15 @@ module Micrate::DB
     # `connection`, so every statement of the run must use that connection.
     abstract def with_migration_lock(connection : ::DB::Connection, &)
 
+    # Runs the block that releases the lock after a run. A failed release only
+    # logs: the database drops a session's locks when its connection closes,
+    # and raising here would replace the error that ended the run.
+    protected def release_migration_lock(&) : Nil
+      yield
+    rescue error : Exception
+      Log.warn(exception: error) { "Could not release the micrate migration lock" }
+    end
+
     def self.from_connection_url(connection_url : String)
       uri = URI.parse(connection_url)
       case uri.scheme

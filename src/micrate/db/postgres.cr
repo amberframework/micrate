@@ -15,7 +15,7 @@ module Micrate::DB
       begin
         yield
       ensure
-        connection.exec("SELECT pg_advisory_unlock($1)", MIGRATION_LOCK_KEY)
+        release_migration_lock { connection.exec("SELECT pg_advisory_unlock($1)", MIGRATION_LOCK_KEY) }
       end
     end
 

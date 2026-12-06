@@ -16,7 +16,14 @@ module Micrate::DB
       path = database_path
       return yield if path.nil?
 
-      File.open("#{path}.micrate-lock", "w") do |lock_file|
+      Sqlite3.hold_lock_file(path) { yield }
+    end
+
+    # Holds an exclusive lock on the file beside the database at `database_path`
+    # while the block runs. It needs no connection, which keeps it testable
+    # without the SQLite driver.
+    def self.hold_lock_file(database_path : String, &)
+      File.open("#{database_path}.micrate-lock", "w") do |lock_file|
         begin
           lock_file.flock_exclusive(blocking: false)
         rescue IO::Error

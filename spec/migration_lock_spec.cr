@@ -1,5 +1,4 @@
 require "./spec_helper"
-require "sqlite3"
 require "file_utils"
 
 # Tries to take the lock file the way a second micrate process would, without
@@ -29,18 +28,14 @@ Spectator.describe Micrate::DB::Sqlite3 do
     end
   end
 
-  describe "#with_migration_lock" do
+  describe ".hold_lock_file" do
     it "holds the lock for the whole block and releases it afterward" do
       directory = File.tempname("micrate-lock-spec")
       Dir.mkdir_p(directory)
       database_path = File.join(directory, "app.sqlite3")
-      dialect = Micrate::DB::Sqlite3.new("sqlite3:#{database_path}")
-
       lock_free_inside = true
-      DB.connect("sqlite3:#{database_path}") do |connection|
-        dialect.with_migration_lock(connection) do
-          lock_free_inside = migration_lock_free?(database_path)
-        end
+      Micrate::DB::Sqlite3.hold_lock_file(database_path) do
+        lock_free_inside = migration_lock_free?(database_path)
       end
 
       lock_free_inside.should be_false
@@ -53,12 +48,8 @@ Spectator.describe Micrate::DB::Sqlite3 do
       directory = File.tempname("micrate-lock-spec")
       Dir.mkdir_p(directory)
       database_path = File.join(directory, "app.sqlite3")
-      dialect = Micrate::DB::Sqlite3.new("sqlite3:#{database_path}")
-
-      DB.connect("sqlite3:#{database_path}") do |connection|
-        expect_raises(Exception, "migration failed") do
-          dialect.with_migration_lock(connection) { raise "migration failed" }
-        end
+      expect_raises(Exception, "migration failed") do
+        Micrate::DB::Sqlite3.hold_lock_file(database_path) { raise "migration failed" }
       end
 
       migration_lock_free?(database_path).should be_true

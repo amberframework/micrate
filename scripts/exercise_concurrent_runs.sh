@@ -73,6 +73,9 @@ echo "--- second run (exit $second_run_status)"
 cat second_run.log
 
 applied_count="$(cat first_run.log second_run.log | grep -c "OK   $slow_migration_name" || true)"
+# The second run must have found the first one still migrating. Without this a
+# slow start of the second run would let the script pass with no lock at all.
+waited_count="$(grep -c "Waiting for another micrate run to finish" second_run.log || true)"
 error_count="$(cat first_run.log second_run.log | grep -ci "error" || true)"
 
 "$cli_binary" drop >/dev/null 2>&1 || true
@@ -87,6 +90,10 @@ if (( error_count != 0 )); then
 fi
 if (( applied_count != 1 )); then
   echo "Expected the slow migration to run once, it ran $applied_count times" >&2
+  exit 1
+fi
+if (( waited_count != 1 )); then
+  echo "The second run did not wait for the first, so the runs did not overlap" >&2
   exit 1
 fi
 echo "Two simultaneous runs applied the pending migration once"
