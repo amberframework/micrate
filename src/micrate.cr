@@ -31,10 +31,12 @@ module Micrate
     filename
   end
 
-  @@connection_url : String? = ENV["DATABASE_URL"]?
+  @@connection_url : String? = nil
 
+  # The URL set with `connection_url=`, or else `DATABASE_URL` as it is when
+  # this is called, so an app may set the variable after requiring micrate.
   def self.connection_url : String?
-    @@connection_url
+    @@connection_url || ENV["DATABASE_URL"]?
   end
 
   def self.connection_url=(connection_url : String?)
@@ -42,7 +44,7 @@ module Micrate
   end
 
   def self.default_runner : Runner
-    Runner.new(@@connection_url)
+    Runner.new(connection_url)
   end
 
   def self.dbversion(db)
