@@ -55,4 +55,27 @@ module Micrate
       super("Migrations #{versions.join(", ")} have not been applied and are older than the current version")
     end
   end
+
+  # Raised when two migration files carry the same version. Only one of them
+  # could be recorded in the history table, so the other would never run.
+  class DuplicateMigrationVersion < Error
+    getter migration_version : Int64
+    getter list_of_file_names : Array(String)
+
+    def initialize(@migration_version : Int64, @list_of_file_names : Array(String))
+      super("Migrations #{list_of_file_names.join(" and ")} share version #{migration_version}. " \
+            "Rename one of them so each has its own version")
+    end
+  end
+
+  # Raised when the database's current version has no migration file, so
+  # Micrate has no Down section to roll it back with.
+  class MissingMigrationFile < Error
+    getter migration_version : Int64
+
+    def initialize(@migration_version : Int64)
+      super("The database is at version #{migration_version}, and no migration file with that version " \
+            "is in #{Micrate.migrations_dir}. Restore the file before rolling back")
+    end
+  end
 end

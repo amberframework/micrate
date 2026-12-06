@@ -139,6 +139,21 @@ deployment stops there. From Crystal, the same calls raise:
 Every error Micrate raises about migrations inherits from `Micrate::Error`,
 `Micrate::UnorderedMigrationsException` included, so one `rescue` covers them.
 
+Micrate also stops, before changing anything, when:
+
+- two migration files carry the same version (`Micrate::DuplicateMigrationVersion`
+  names both files), which happens when two branches each add a migration in
+  the same second. Rename the file whose version is not yet in
+  `micrate_db_version`, so the one that already ran keeps its history;
+- `down` or `redo` is asked to roll back a version whose file is gone
+  (`Micrate::MissingMigrationFile`).
+
+`down` returns to the version applied before the current one according to the
+history table, so the version it reports afterward is the one the database is
+at even when an older file has been removed. A history table that cannot be
+read (for example one missing a column) raises the driver's own error; Micrate
+creates the table only when the database has none.
+
 Two dashes inside a quoted string or identifier (`'a--b'`) are part of the
 statement. Outside quotes they start a comment, as in SQL.
 
