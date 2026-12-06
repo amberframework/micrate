@@ -9,6 +9,8 @@ module Micrate
       if url.starts_with? "sqlite3:"
         path = url.gsub("sqlite3:", "")
         File.delete(path)
+        # The lock file beside the database belongs to it, so it goes too.
+        File.delete?("#{path}.micrate-lock")
         Log.info { "Deleted file #{path}" }
       else
         root_url, name = extract_schema_name url

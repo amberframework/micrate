@@ -1,5 +1,24 @@
 module Micrate::DB
   class Postgres < Dialect
+    # The advisory lock key Micrate takes for a run. Advisory locks are scoped
+    # to one database, so runs against different databases never wait on each
+    # other. The value spells "micrat" in ASCII, which keeps it from colliding
+    # with small keys an application picks for its own locks.
+    MIGRATION_LOCK_KEY = 0x6D6963726174_i64
+
+    def with_migration_lock(connection : ::DB::Connection, &)
+      unless connection.scalar("SELECT pg_try_advisory_lock($1)", MIGRATION_LOCK_KEY) == true
+        Log.info { "Waiting for another micrate run to finish" }
+        connection.exec("SELECT pg_advisory_lock($1)", MIGRATION_LOCK_KEY)
+      end
+
+      begin
+        yield
+      ensure
+        connection.exec("SELECT pg_advisory_unlock($1)", MIGRATION_LOCK_KEY)
+      end
+    end
+
     def query_create_migrations_table(db)
       db.exec("CREATE TABLE micrate_db_version (
                 id serial NOT NULL,

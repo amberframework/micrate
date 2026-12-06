@@ -1,5 +1,26 @@
 module Micrate::DB
   class Mysql < Dialect
+    # MySQL lock names are shared by every database on the server, so the name
+    # includes the current database. Runs against different databases on one
+    # server then never wait on each other.
+    MIGRATION_LOCK_NAME_SQL = "CONCAT('micrate:', DATABASE())"
+
+    def with_migration_lock(connection : ::DB::Connection, &)
+      unless connection.scalar("SELECT GET_LOCK(#{MIGRATION_LOCK_NAME_SQL}, 0)") == 1
+        Log.info { "Waiting for another micrate run to finish" }
+        # A negative timeout waits for as long as the other run takes.
+        unless connection.scalar("SELECT GET_LOCK(#{MIGRATION_LOCK_NAME_SQL}, -1)") == 1
+          raise MigrationLockUnavailable.new("MySQL refused the micrate migration lock")
+        end
+      end
+
+      begin
+        yield
+      ensure
+        connection.exec("DO RELEASE_LOCK(#{MIGRATION_LOCK_NAME_SQL})")
+      end
+    end
+
     def query_create_migrations_table(db)
       db.exec("CREATE TABLE micrate_db_version (
                 id serial NOT NULL,
