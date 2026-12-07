@@ -57,7 +57,7 @@ Spectator.describe Micrate do
           20160523142316 => false,
         }
 
-        expect_raises(Micrate::UnorderedMigrationsException) do
+        error_raised_by(Micrate::UnorderedMigrationsException) do
           Micrate.migration_plan(migrations, 20160523142313, 20160523142316, :forward)
         end
       end

@@ -119,6 +119,25 @@ runner = Micrate::Runner.new("postgresql://...")
 runner.connect { |db| runner.up(db) }
 ```
 
+## When a migration fails
+
+`micrate up`, `down` and `redo` exit with status 1 when a migration fails, so a
+deployment stops there. From Crystal, the same calls raise:
+
+- `Micrate::MigrationFailed` when the database rejects a statement. The driver's
+  own error is its `cause`. On PostgreSQL and SQLite the failed migration's
+  statements are rolled back and no history row is written for it.
+- `Micrate::InvalidMigration` when a file cannot be run: the `Up` or `Down`
+  section being run is missing, holds no statement, or its last statement has no
+  closing semicolon. Micrate reads every pending file before it runs the first
+  one, so nothing has changed when this is raised. For a step that is meant to
+  do nothing, write `SELECT 1;`.
+
+Both inherit from `Micrate::Error`.
+
+Two dashes inside a quoted string or identifier (`'a--b'`) are part of the
+statement. Outside quotes they start a comment, as in SQL.
+
 ## Contributing
 
 1. Fork it ( https://github.com/amberframework/micrate/fork )

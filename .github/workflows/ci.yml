@@ -217,6 +217,15 @@ jobs:
       - name: Compile the API card probes
         working-directory: micrate
         run: scripts/compile_api_card_probes.sh
+      # The specs run migrations against a real SQLite database. This build image
+      # (pinned by digest above) ships SQLite's shared library without the plain
+      # libsqlite3.so name the linker looks for, so give it that name in a folder of
+      # our own. Nothing is downloaded or installed.
+      - name: Point the linker at the image's own SQLite library
+        run: |
+          mkdir -p "$RUNNER_TEMP/sqlite-link"
+          test -e /usr/lib/x86_64-linux-gnu/libsqlite3.so.0
+          ln -s /usr/lib/x86_64-linux-gnu/libsqlite3.so.0 "$RUNNER_TEMP/sqlite-link/libsqlite3.so"
       - name: Run specs
         working-directory: micrate
-        run: crystal spec
+        run: crystal spec --link-flags "-L$RUNNER_TEMP/sqlite-link"

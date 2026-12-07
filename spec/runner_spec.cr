@@ -67,6 +67,88 @@ Spectator.describe Micrate::Runner do
   end
 end
 
+Spectator.describe Micrate::Runner do
+  describe "#up" do
+    context "when a migration fails" do
+      it "raises with the driver's error as the cause" do
+        with_a_temporary_project do |runner, database|
+          write_migration(20260101000000, "CREATE TABLE broken (((;")
+
+          error = error_raised_by(Micrate::MigrationFailed) { runner.up(database) }
+
+          expect(error.migration_version).to eq(20260101000000)
+          expect(error.migration_name).to eq("20260101000000_example.sql")
+          expect(error.cause).to be_a(SQLite3::Exception)
+        end
+      end
+
+      it "leaves the database at the last good version" do
+        with_a_temporary_project do |runner, database|
+          write_migration(20260101000000, "CREATE TABLE authors (id INTEGER);")
+          write_migration(20260102000000, "CREATE TABLE broken (((;")
+
+          error_raised_by(Micrate::MigrationFailed) { runner.up(database) }
+
+          expect(runner.dbversion(database)).to eq(20260101000000)
+        end
+      end
+
+      it "rolls back the failed migration's earlier statements and writes no history row for it" do
+        with_a_temporary_project do |runner, database|
+          write_migration(20260101000000, "CREATE TABLE authors (id INTEGER);\nCREATE TABLE broken (((;")
+
+          error_raised_by(Micrate::MigrationFailed) { runner.up(database) }
+
+          expect(list_of_table_names(database)).not_to contain("authors")
+          expect(runner.dbversion(database)).to eq(0)
+        end
+      end
+    end
+
+    context "when a migration file cannot be run" do
+      it "raises before any migration runs or any history is written" do
+        with_a_temporary_project do |runner, database|
+          write_migration(20260101000000, "CREATE TABLE authors (id INTEGER);")
+          write_migration(20260102000000, "CREATE TABLE books (id INTEGER)")
+
+          error = error_raised_by(Micrate::InvalidMigration) { runner.up(database) }
+
+          expect(error.migration_version).to eq(20260102000000)
+          expect(list_of_table_names(database)).not_to contain("authors")
+          expect(runner.dbversion(database)).to eq(0)
+        end
+      end
+    end
+
+    context "when a statement holds two dashes inside a string" do
+      it "runs the statement" do
+        with_a_temporary_project do |runner, database|
+          write_migration(20260101000000, "CREATE TABLE settings (value TEXT);\nINSERT INTO settings VALUES ('a--b');")
+
+          runner.up(database)
+
+          expect(database.query_all("SELECT value FROM settings", as: String)).to eq(["a--b"])
+        end
+      end
+    end
+  end
+
+  describe "#redo" do
+    context "when the migration's Down section fails" do
+      it "raises and leaves the migration applied" do
+        with_a_temporary_project do |runner, database|
+          write_migration(20260101000000, "CREATE TABLE authors (id INTEGER);", "DROP TABLE no_such_table;")
+          runner.up(database)
+
+          error_raised_by(Micrate::MigrationFailed) { runner.redo(database) }
+
+          expect(runner.dbversion(database)).to eq(20260101000000)
+        end
+      end
+    end
+  end
+end
+
 Spectator.describe Micrate::Cli do
   describe ".extract_schema_name" do
     it "returns the server URL and the database name without changing the configured URL" do
