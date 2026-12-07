@@ -143,7 +143,7 @@ module Micrate
 
     def self.from_version(version)
       file_name = Dir.entries(Micrate.migrations_dir).find(&.starts_with?(version.to_s))
-      raise "Migration #{version} not found" unless file_name
+      raise MigrationNotFound.new(version.to_i64) unless file_name
 
       self.from_file(file_name)
     end

@@ -100,6 +100,12 @@ module Micrate
         current = dbversion(connection)
         previous = version_to_return_to(current, all_migrations, connection)
 
+        # Read the Up section before rolling back, so a file that cannot be
+        # applied again stops the redo while the migration is still applied.
+        if migration_to_redo = all_migrations[current]?
+          migration_to_redo.statements(:forward)
+        end
+
         if migrate(all_migrations, current, previous, connection) == :success
           migrate(all_migrations, previous, current, connection)
         end

@@ -21,11 +21,14 @@ To create a new migration use the `scaffold` subcommand. For example, `micrate s
 
 ```sql
 -- +micrate Up
--- SQL in section 'Up' is executed when this migration is applied
-
+-- SQL in section 'Up' is executed when this migration is applied.
+-- Replace the placeholder below; a section needs at least one statement.
+SELECT 1;
 
 -- +micrate Down
--- SQL section 'Down' is executed when this migration is rolled back
+-- SQL section 'Down' is executed when this migration is rolled back.
+-- Replace the placeholder below; a section needs at least one statement.
+SELECT 1;
 ```
 
 Comments that start with `+micrate` are interpreted by micrate when running your migrations. In this case, the `Up` and `Down` directives are used to indicate which SQL statements must be run when applying or reverting a migration. You can now go along and write your migration like this:
@@ -133,7 +136,8 @@ deployment stops there. From Crystal, the same calls raise:
   one, so nothing has changed when this is raised. For a step that is meant to
   do nothing, write `SELECT 1;`.
 
-Both inherit from `Micrate::Error`.
+Every error Micrate raises about migrations inherits from `Micrate::Error`,
+`Micrate::UnorderedMigrationsException` included, so one `rescue` covers them.
 
 Micrate also stops, before changing anything, when:
 

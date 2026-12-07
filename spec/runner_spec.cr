@@ -134,6 +134,21 @@ Spectator.describe Micrate::Runner do
   end
 
   describe "#redo" do
+    context "when the migration's Up section can no longer be run" do
+      it "raises before rolling back, so the migration stays applied" do
+        with_a_temporary_project do |runner, database|
+          write_migration(20260101000000, "CREATE TABLE authors (id INTEGER);", "DROP TABLE authors;")
+          runner.up(database)
+          write_migration(20260101000000, "CREATE TABLE authors (id INTEGER)", "DROP TABLE authors;")
+
+          error_raised_by(Micrate::InvalidMigration) { runner.redo(database) }
+
+          expect(list_of_table_names(database)).to contain("authors")
+          expect(runner.dbversion(database)).to eq(20260101000000)
+        end
+      end
+    end
+
     context "when the migration's Down section fails" do
       it "raises and leaves the migration applied" do
         with_a_temporary_project do |runner, database|
