@@ -52,12 +52,17 @@ module Micrate
       end
     end
 
+    # The current version. Creates the history table when the database has
+    # none; any other failure to read the table is raised as the driver
+    # reports it.
     def dbversion(db)
+      unless dialect.has_the_migrations_table?(db)
+        create_migrations_table(db)
+        return 0
+      end
+
       rows = get_versions_last_first_order(db)
       Micrate.extract_dbversion(rows)
-    rescue Exception
-      create_migrations_table(db)
-      0
     end
 
     # `up`, `down` and `redo` read the version, plan and migrate while holding
@@ -83,7 +88,7 @@ module Micrate
 
       with_migration_lock(db) do |connection|
         current = dbversion(connection)
-        target = Micrate.previous_version(current, all_migrations.keys)
+        target = version_to_return_to(current, all_migrations, connection)
         migrate(all_migrations, current, target, connection)
       end
     end
@@ -93,7 +98,13 @@ module Micrate
 
       with_migration_lock(db) do |connection|
         current = dbversion(connection)
-        previous = Micrate.previous_version(current, all_migrations.keys)
+        previous = version_to_return_to(current, all_migrations, connection)
+
+        # Read the Up section before rolling back, so a file that cannot be
+        # applied again stops the redo while the migration is still applied.
+        if migration_to_redo = all_migrations[current]?
+          migration_to_redo.statements(:forward)
+        end
 
         if migrate(all_migrations, current, previous, connection) == :success
           migrate(all_migrations, previous, current, connection)
@@ -128,6 +139,20 @@ module Micrate
       end
     end
 
+    # The version a rollback of `current` leaves the database at: the newest
+    # applied version below it in the history table, or 0. The history decides,
+    # so an applied version whose file is gone is still counted.
+    private def version_to_return_to(current : Int, all_migrations : Hash(Int64, Migration), db)
+      # With nothing applied, `previous_version` raises as it always has.
+      return Micrate.previous_version(current, all_migrations.keys) if current == 0
+
+      raise MissingMigrationFile.new(current.to_i64) unless all_migrations.has_key?(current)
+
+      list_of_applied_versions = Micrate.extract_applied_versions(get_versions_last_first_order(db))
+      list_of_earlier_applied_versions = list_of_applied_versions.select { |version| version < current }
+      list_of_earlier_applied_versions.max? || 0_i64
+    end
+
     private def migrate(all_migrations : Hash(Int, Migration), current : Int, target : Int, db)
       direction = current < target ? :forward : :backwards
 
@@ -141,24 +166,30 @@ module Micrate
 
       Log.info { "Migrating db, current version: #{current}, target: #{target}" }
 
-      plan.each do |version|
+      # Read every planned file before running any, so a file that cannot be
+      # run stops the whole pass while the database is still untouched.
+      list_of_planned_migrations = plan.map do |version|
         migration = all_migrations[version]
+        {migration, migration.statements(direction)}
+      end
 
-        # Wrap migration in a transaction
-        db.transaction do |tx|
-          migration.statements(direction).each do |stmt|
-            tx.connection.exec(stmt)
+      list_of_planned_migrations.each do |migration, list_of_statements|
+        begin
+          # Wrap migration in a transaction
+          db.transaction do |tx|
+            list_of_statements.each do |stmt|
+              tx.connection.exec(stmt)
+            end
+
+            record_migration(migration, direction, tx.connection)
           end
-
-          record_migration(migration, direction, tx.connection)
-
-          tx.commit
-          Log.info { "OK   #{migration.name}" }
-        rescue e : Exception
-          tx.rollback
-          Log.error(exception: e) { "An error occurred executing migration #{migration.version}." }
-          return :error
+        rescue error : Exception
+          # Drivers raise their own classes (not all under ::DB::Error), so
+          # every failure is wrapped; the driver's error stays as the cause.
+          raise MigrationFailed.new(migration.version, migration.name, error)
         end
+
+        Log.info { "OK   #{migration.name}" }
       end
       :success
     end

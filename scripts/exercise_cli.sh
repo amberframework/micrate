@@ -88,5 +88,43 @@ assert_database_version_is "$second_migration_version"
 assert_database_version_is 0
 assert_pending_migration_count_is 2
 
+# A migration whose SQL fails must make the tool exit nonzero and leave the
+# version where it was, so a deployment stops there.
+"$cli_binary" up
+assert_database_version_is "$second_migration_version"
+
+failing_migration_version=20260103000000
+failing_migration_file="db/migrations/${failing_migration_version}_fails.sql"
+cat > "$failing_migration_file" <<'SQL'
+-- +micrate Up
+INSERT INTO table_that_does_not_exist (id) VALUES (1);
+
+-- +micrate Down
+SELECT 1;
+SQL
+
+if "$cli_binary" up; then
+  echo "Expected 'up' to exit nonzero when a migration fails; it exited 0" >&2
+  exit 1
+fi
+echo "A failed migration exits nonzero"
+assert_database_version_is "$second_migration_version"
+rm "$failing_migration_file"
+
+# A migration with nothing to run in its Up section must fail the same way.
+empty_migration_file="db/migrations/${failing_migration_version}_empty.sql"
+printf -- '-- +micrate Up\n\n-- +micrate Down\nSELECT 1;\n' > "$empty_migration_file"
+if "$cli_binary" up; then
+  echo "Expected 'up' to exit nonzero for a migration with an empty Up section; it exited 0" >&2
+  exit 1
+fi
+echo "A migration with an empty Up section exits nonzero"
+assert_database_version_is "$second_migration_version"
+rm "$empty_migration_file"
+
+"$cli_binary" down
+"$cli_binary" down
+assert_database_version_is 0
+
 "$cli_binary" drop
 echo "Lifecycle passed against ${DATABASE_URL%%:*}"

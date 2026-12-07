@@ -32,6 +32,10 @@ module Micrate::DB
               );")
     end
 
+    def has_the_migrations_table?(db) : Bool
+      db.query_one("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'micrate_db_version'", as: Int64) > 0
+    end
+
     def query_migration_status(migration, db)
       # A migration can have several history rows, and the newest one decides
       # whether it counts as applied. Sort by id because id is the order the rows

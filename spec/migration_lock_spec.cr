@@ -58,3 +58,32 @@ Spectator.describe Micrate::DB::Sqlite3 do
     end
   end
 end
+
+Spectator.describe Micrate::Runner do
+  describe "the migration lock" do
+    it "is released when a migration fails, so the next run proceeds" do
+      with_a_temporary_project do |runner, database|
+        write_migration(20260101000000, "CREATE TABLE broken (((;")
+
+        error_raised_by(Micrate::MigrationFailed) { runner.up(database) }
+
+        expect(migration_lock_free?("./application.sqlite3")).to be_true
+
+        write_migration(20260101000000, "CREATE TABLE authors (id INTEGER);")
+        runner.up(database)
+
+        expect(runner.dbversion(database)).to eq(20260101000000)
+      end
+    end
+
+    it "is released when a migration file cannot be run" do
+      with_a_temporary_project do |runner, database|
+        write_migration(20260101000000, "CREATE TABLE authors (id INTEGER)")
+
+        error_raised_by(Micrate::InvalidMigration) { runner.up(database) }
+
+        expect(migration_lock_free?("./application.sqlite3")).to be_true
+      end
+    end
+  end
+end

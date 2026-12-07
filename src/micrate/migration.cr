@@ -13,30 +13,31 @@ module Micrate
     #
     # Complex statements cannot be resolved by just splitting the script by semicolons.
     # In this cases we allow using StatementBegin and StatementEnd directives as hints.
+    #
+    # Raises `InvalidMigration` when the section for `direction` is missing,
+    # holds no statement, or ends before its last statement does.
     def statements(direction)
       statements = [] of String
-
-      # track the count of each section
-      # so we can diagnose scripts with no annotations
-      up_sections = 0
-      down_sections = 0
+      section_name = direction == :forward ? "Up" : "Down"
+      count_of_sections_for_direction = 0
 
       buffer = Micrate::StatementBuilder.new
 
       statement_ended = false
       ignore_semicolons = false
       direction_is_active = false
+      buffer_holds_unfinished_sql = false
 
       source.split("\n").each do |line|
         if line.starts_with? SQL_CMD_PREFIX
           cmd = line[SQL_CMD_PREFIX.size..-1].strip
           case cmd
-          when "Up"
-            direction_is_active = direction == :forward
-            up_sections += 1
-          when "Down"
-            direction_is_active = direction == :backwards
-            down_sections += 1
+          when "Up", "Down"
+            if direction_is_active && (buffer_holds_unfinished_sql || ignore_semicolons)
+              raise_unfinished_statement(section_name)
+            end
+            direction_is_active = cmd == section_name
+            count_of_sections_for_direction += 1 if direction_is_active
           when "StatementBegin"
             if direction_is_active
               ignore_semicolons = true
@@ -54,19 +55,84 @@ module Micrate
         next unless direction_is_active
 
         buffer.write(line + "\n")
+        buffer_holds_unfinished_sql = true if has_sql?(line)
 
         if (!ignore_semicolons && ends_with_semicolon(line)) || statement_ended
           statement_ended = false
+          buffer_holds_unfinished_sql = false
           statements.push buffer.to_s
           buffer.reset
         end
       end
 
+      if direction_is_active && (buffer_holds_unfinished_sql || ignore_semicolons)
+        raise_unfinished_statement(section_name)
+      end
+
+      if count_of_sections_for_direction == 0
+        raise InvalidMigration.new(version, name, "has no '#{SQL_CMD_PREFIX}#{section_name}' section")
+      end
+
+      if statements.empty?
+        raise InvalidMigration.new(version, name,
+          "has no SQL statement in its #{section_name} section, so running it would change nothing. " \
+          "Write the statement, or `SELECT 1;` for a step that is meant to do nothing")
+      end
+
       statements
     end
 
+    # Whether the line finishes a statement: its last character is a semicolon
+    # once a trailing `--` comment is removed. A `--` inside a quoted string or
+    # identifier is part of the SQL, not a comment.
+    #
+    # MySQL reads a backslash inside a string as an escape and PostgreSQL and
+    # SQLite read it as an ordinary character. A migration does not know its
+    # database, so the line counts as finished when either reading says so.
     def ends_with_semicolon(s)
-      s.split("--")[0].strip.ends_with? ";"
+      code_before_line_comment(s, backslash_escapes: false).rstrip.ends_with?(';') ||
+        code_before_line_comment(s, backslash_escapes: true).rstrip.ends_with?(';')
+    end
+
+    private def has_sql?(line : String) : Bool
+      !code_before_line_comment(line, backslash_escapes: false).blank?
+    end
+
+    private def code_before_line_comment(line : String, backslash_escapes : Bool) : String
+      open_quote : Char? = nil
+      previous_was_dash = false
+      skip_this_character = false
+
+      line.each_char_with_index do |character, index|
+        if skip_this_character
+          skip_this_character = false
+          next
+        end
+
+        if open_quote
+          if backslash_escapes && character == '\\'
+            skip_this_character = true
+          elsif character == open_quote
+            open_quote = nil
+          end
+        elsif character == '\'' || character == '"' || character == '`'
+          open_quote = character
+          previous_was_dash = false
+        elsif character == '-'
+          return line[0, index - 1] if previous_was_dash
+          previous_was_dash = true
+        else
+          previous_was_dash = false
+        end
+      end
+
+      line
+    end
+
+    private def raise_unfinished_statement(section_name : String) : NoReturn
+      raise InvalidMigration.new(version, name,
+        "ends its #{section_name} section in the middle of a statement. " \
+        "End the statement with a semicolon, or close '#{SQL_CMD_PREFIX}StatementBegin' with '#{SQL_CMD_PREFIX}StatementEnd'")
     end
 
     def self.from_file(file_name : String)
@@ -77,7 +143,7 @@ module Micrate
 
     def self.from_version(version)
       file_name = Dir.entries(Micrate.migrations_dir).find(&.starts_with?(version.to_s))
-      raise "Migration #{version} not found" unless file_name
+      raise MigrationNotFound.new(version.to_i64) unless file_name
 
       self.from_file(file_name)
     end

@@ -99,6 +99,116 @@ baz;")
     end
   end
 
+  describe "sections that cannot be run" do
+    it "raises when the section for the direction is missing" do
+      migration = Micrate::Migration.new(20160101120000, "foo.sql", "\
+-- +micrate Up
+CREATE TABLE foo(id INT PRIMARY KEY);")
+
+      expect { migration.statements(:backwards) }.to raise_error(Micrate::InvalidMigration, /has no '-- \+micrate Down' section/)
+    end
+
+    it "raises when the section holds no statement" do
+      migration = Micrate::Migration.new(20160101120000, "foo.sql", "\
+-- +micrate Up
+-- SQL in section 'Up' is executed when this migration is applied
+
+-- +micrate Down
+DROP TABLE foo;")
+
+      expect { migration.statements(:forward) }.to raise_error(Micrate::InvalidMigration, /has no SQL statement in its Up section/)
+    end
+
+    it "raises when the last statement has no semicolon" do
+      migration = Micrate::Migration.new(20160101120000, "foo.sql", "\
+-- +micrate Up
+CREATE TABLE foo(id INT PRIMARY KEY);
+CREATE TABLE bar(id INT PRIMARY KEY)
+
+-- +micrate Down
+DROP TABLE bar;
+DROP TABLE foo")
+
+      expect { migration.statements(:forward) }.to raise_error(Micrate::InvalidMigration, /ends its Up section in the middle of a statement/)
+      expect { migration.statements(:backwards) }.to raise_error(Micrate::InvalidMigration, /ends its Down section in the middle of a statement/)
+    end
+
+    it "raises when StatementBegin is never closed" do
+      migration = Micrate::Migration.new(20160101120000, "foo.sql", "\
+-- +micrate Up
+-- +micrate StatementBegin
+foo;
+bar;
+
+-- +micrate Down
+baz;")
+
+      expect { migration.statements(:forward) }.to raise_error(Micrate::InvalidMigration, /in the middle of a statement/)
+    end
+
+    it "names the migration and its version" do
+      migration = Micrate::Migration.new(20160101120000, "20160101120000_foo.sql", "-- +micrate Down\nDROP TABLE foo;")
+
+      error = error_raised_by(Micrate::InvalidMigration) { migration.statements(:forward) }
+
+      expect(error.migration_version).to eq(20160101120000)
+      expect(error.migration_name).to eq("20160101120000_foo.sql")
+      expect(error.message.to_s).to contain("20160101120000_foo.sql")
+    end
+  end
+
+  describe "dashes and semicolons inside quotes" do
+    it "keeps a statement whose string holds two dashes" do
+      migration = Micrate::Migration.new(20160101120000, "foo.sql", "\
+-- +micrate Up
+INSERT INTO settings VALUES ('a--b');
+INSERT INTO settings VALUES ('c'); -- a trailing comment; with a semicolon
+
+-- +micrate Down
+DELETE FROM settings;")
+
+      statements(migration, :forward).should eq([
+        "-- +micrate Up\nINSERT INTO settings VALUES ('a--b');",
+        "INSERT INTO settings VALUES ('c'); -- a trailing comment; with a semicolon",
+      ])
+    end
+
+    it "keeps two dashes inside a quoted identifier" do
+      migration = Micrate::Migration.new(20160101120000, "foo.sql", "\
+-- +micrate Up
+ALTER TABLE foo ADD COLUMN \"a--b\" INT;
+
+-- +micrate Down
+SELECT 1;")
+
+      statements(migration, :forward).should eq(["-- +micrate Up\nALTER TABLE foo ADD COLUMN \"a--b\" INT;"])
+    end
+
+    it "does not end a statement at a semicolon inside a trailing comment" do
+      migration = Micrate::Migration.new(20160101120000, "foo.sql", "\
+-- +micrate Up
+CREATE TABLE foo( -- the id;
+  id INT PRIMARY KEY);
+
+-- +micrate Down
+SELECT 1;")
+
+      statements(migration, :forward).should eq(["-- +micrate Up\nCREATE TABLE foo( -- the id;\n  id INT PRIMARY KEY);"])
+    end
+
+    it "ends a statement after a string with a backslash-escaped quote (MySQL) or a trailing backslash (PostgreSQL)" do
+      migration = Micrate::Migration.new(20160101120000, "foo.sql", "\
+-- +micrate Up
+INSERT INTO notes VALUES ('it\\'s--fine');
+INSERT INTO paths VALUES ('C:\\'); -- drive
+
+-- +micrate Down
+SELECT 1;")
+
+      statements(migration, :forward).size.should eq(2)
+    end
+  end
+
   describe ".from_version" do
     it "raises when migration version does not exist" do
       Dir.mkdir_p("db/migrations")

@@ -18,11 +18,14 @@ module Micrate
 
     migration_template = "\
 -- +micrate Up
--- SQL in section 'Up' is executed when this migration is applied
-
+-- SQL in section 'Up' is executed when this migration is applied.
+-- Replace the placeholder below; a section needs at least one statement.
+SELECT 1;
 
 -- +micrate Down
--- SQL section 'Down' is executed when this migration is rolled back
+-- SQL section 'Down' is executed when this migration is rolled back.
+-- Replace the placeholder below; a section needs at least one statement.
+SELECT 1;
 "
 
     Dir.mkdir_p dir
@@ -88,16 +91,25 @@ module Micrate
       # return value must reflect that no migrations have been applied.
       0
     else
-      raise "no previous version found"
+      raise NoPreviousVersion.new
     end
   end
 
+  # Raises `DuplicateMigrationVersion` when two files carry the same version.
   def self.migrations_by_version
-    Dir.entries(migrations_dir)
+    list_of_migrations = Dir.entries(migrations_dir)
       .select { |name| File.file? File.join(migrations_dir, name) }
       .select { |name| /^\d+.+\.sql$/ =~ name }
+      .sort!
       .map { |name| Migration.from_file(name) }
-      .index_by(&.version)
+
+    list_of_migrations.group_by(&.version).each do |version, list_of_migrations_with_this_version|
+      if list_of_migrations_with_this_version.size > 1
+        raise DuplicateMigrationVersion.new(version, list_of_migrations_with_this_version.map(&.name))
+      end
+    end
+
+    list_of_migrations.index_by(&.version)
   end
 
   def self.migration_plan(status : Hash(Migration, Time?), current : Int, target : Int, direction)
@@ -143,11 +155,19 @@ module Micrate
     0
   end
 
-  class UnorderedMigrationsException < Exception
-    getter :versions
+  # The versions whose most recent history row says applied, given rows
+  # ordered newest first.
+  def self.extract_applied_versions(rows) : Array(Int64)
+    list_of_versions_already_seen = Set(Int64).new
+    list_of_applied_versions = [] of Int64
 
-    def initialize(@versions : Array(Int64))
-      super()
+    rows.each do |row|
+      version, is_applied = row
+      next unless list_of_versions_already_seen.add?(version)
+
+      list_of_applied_versions.push(version) if is_applied
     end
+
+    list_of_applied_versions
   end
 end
