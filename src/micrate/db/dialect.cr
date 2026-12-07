@@ -6,6 +6,7 @@ module Micrate::DB
 
   abstract class Dialect
     abstract def query_create_migrations_table(db)
+    abstract def has_the_migrations_table?(db) : Bool
     abstract def query_migration_status(migration, db)
     abstract def query_record_migration(migration, is_applied, db)
 

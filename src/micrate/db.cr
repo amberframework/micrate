@@ -52,12 +52,17 @@ module Micrate
       end
     end
 
+    # The current version. Creates the history table when the database has
+    # none; any other failure to read the table is raised as the driver
+    # reports it.
     def dbversion(db)
+      unless dialect.has_the_migrations_table?(db)
+        create_migrations_table(db)
+        return 0
+      end
+
       rows = get_versions_last_first_order(db)
       Micrate.extract_dbversion(rows)
-    rescue Exception
-      create_migrations_table(db)
-      0
     end
 
     # `up`, `down` and `redo` read the version, plan and migrate while holding
@@ -83,7 +88,7 @@ module Micrate
 
       with_migration_lock(db) do |connection|
         current = dbversion(connection)
-        target = Micrate.previous_version(current, all_migrations.keys)
+        target = version_to_return_to(current, all_migrations, connection)
         migrate(all_migrations, current, target, connection)
       end
     end
@@ -93,7 +98,7 @@ module Micrate
 
       with_migration_lock(db) do |connection|
         current = dbversion(connection)
-        previous = Micrate.previous_version(current, all_migrations.keys)
+        previous = version_to_return_to(current, all_migrations, connection)
 
         if migrate(all_migrations, current, previous, connection) == :success
           migrate(all_migrations, previous, current, connection)
@@ -126,6 +131,20 @@ module Micrate
           ret[m] = get_migration_status(m, db)
         end
       end
+    end
+
+    # The version a rollback of `current` leaves the database at: the newest
+    # applied version below it in the history table, or 0. The history decides,
+    # so an applied version whose file is gone is still counted.
+    private def version_to_return_to(current : Int, all_migrations : Hash(Int64, Migration), db)
+      # With nothing applied, `previous_version` raises as it always has.
+      return Micrate.previous_version(current, all_migrations.keys) if current == 0
+
+      raise MissingMigrationFile.new(current.to_i64) unless all_migrations.has_key?(current)
+
+      list_of_applied_versions = Micrate.extract_applied_versions(get_versions_last_first_order(db))
+      list_of_earlier_applied_versions = list_of_applied_versions.select { |version| version < current }
+      list_of_earlier_applied_versions.max? || 0_i64
     end
 
     private def migrate(all_migrations : Hash(Int, Migration), current : Int, target : Int, db)

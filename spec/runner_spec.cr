@@ -149,6 +149,110 @@ Spectator.describe Micrate::Runner do
   end
 end
 
+Spectator.describe Micrate::Runner do
+  describe "#down" do
+    context "when an applied version below the current one has no file" do
+      it "rolls back the current version, then refuses to roll back the version whose file is gone" do
+        with_a_temporary_project do |runner, database|
+          write_migration(20260101000000, "CREATE TABLE authors (id INTEGER);", "DROP TABLE authors;")
+          write_migration(20260102000000, "CREATE TABLE books (id INTEGER);", "DROP TABLE books;")
+          write_migration(20260103000000, "CREATE TABLE reviews (id INTEGER);", "DROP TABLE reviews;")
+          runner.up(database)
+          File.delete("db/migrations/20260102000000_example.sql")
+
+          runner.down(database)
+
+          expect(list_of_table_names(database)).not_to contain("reviews")
+          expect(list_of_table_names(database)).to contain("books")
+          expect(runner.dbversion(database)).to eq(20260102000000)
+
+          # The next rollback is the one that needs the missing file. It used
+          # to find nothing to do and report success.
+          error = error_raised_by(Micrate::MissingMigrationFile) { runner.down(database) }
+
+          expect(error.migration_version).to eq(20260102000000)
+          expect(runner.dbversion(database)).to eq(20260102000000)
+        end
+      end
+    end
+
+    context "when the current version has no file" do
+      it "fails, names the version and changes nothing" do
+        with_a_temporary_project do |runner, database|
+          write_migration(20260101000000, "CREATE TABLE authors (id INTEGER);", "DROP TABLE authors;")
+          write_migration(20260102000000, "CREATE TABLE books (id INTEGER);", "DROP TABLE books;")
+          runner.up(database)
+          File.delete("db/migrations/20260102000000_example.sql")
+
+          error = error_raised_by(Micrate::MissingMigrationFile) { runner.down(database) }
+
+          expect(error.migration_version).to eq(20260102000000)
+          expect(error.message.to_s).to contain("20260102000000")
+          expect(list_of_table_names(database)).to contain("authors")
+          expect(runner.dbversion(database)).to eq(20260102000000)
+        end
+      end
+    end
+
+    context "when every file is present" do
+      it "returns to the version applied before the current one" do
+        with_a_temporary_project do |runner, database|
+          write_migration(20260101000000, "CREATE TABLE authors (id INTEGER);", "DROP TABLE authors;")
+          write_migration(20260102000000, "CREATE TABLE books (id INTEGER);", "DROP TABLE books;")
+          runner.up(database)
+
+          runner.down(database)
+          expect(runner.dbversion(database)).to eq(20260101000000)
+
+          runner.down(database)
+          expect(runner.dbversion(database)).to eq(0)
+          expect(list_of_table_names(database)).not_to contain("authors")
+        end
+      end
+    end
+  end
+
+  describe "#redo" do
+    context "when the current version has no file" do
+      it "fails and names the version" do
+        with_a_temporary_project do |runner, database|
+          write_migration(20260101000000, "CREATE TABLE authors (id INTEGER);", "DROP TABLE authors;")
+          runner.up(database)
+          File.delete("db/migrations/20260101000000_example.sql")
+
+          error = error_raised_by(Micrate::MissingMigrationFile) { runner.redo(database) }
+
+          expect(error.migration_version).to eq(20260101000000)
+        end
+      end
+    end
+  end
+
+  describe "#dbversion" do
+    context "when the database has no history table" do
+      it "creates the table and returns zero" do
+        with_a_temporary_project do |runner, database|
+          expect(runner.dbversion(database)).to eq(0)
+          expect(list_of_table_names(database)).to contain("micrate_db_version")
+        end
+      end
+    end
+
+    context "when the history table lacks the is_applied column" do
+      it "reports the column error and leaves the table as it is" do
+        with_a_temporary_project do |runner, database|
+          database.exec("CREATE TABLE micrate_db_version (id INTEGER PRIMARY KEY, version_id INTEGER NOT NULL)")
+
+          error = error_raised_by(SQLite3::Exception) { runner.dbversion(database) }
+
+          expect(error.message.to_s).to contain("is_applied")
+          expect(error.message.to_s).not_to contain("already exists")
+        end
+      end
+    end
+  end
+end
+
 Spectator.describe Micrate::Cli do
   describe ".extract_schema_name" do
     it "returns the server URL and the database name without changing the configured URL" do
