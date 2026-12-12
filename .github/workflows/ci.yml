@@ -5,6 +5,10 @@ on:
     branches: [master]
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number > 0 && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.number > 0 }}
+
 permissions:
   contents: read
 
@@ -17,6 +21,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Test workflow concurrency
+        run: >-
+          docker run --rm --network none --volume "$PWD:/repo:ro" --workdir /repo
+          ruby:3.3.10-slim-bookworm@sha256:5e91410f3dd304de860361dbb7f1eb0347b9675dc4e21036c1d36a309da25b82
+          ruby scripts/ci_concurrency_test.rb
       - name: Refresh apt package index
         # install-crystal runs apt-get install without an update, so a stale
         # runner image index 404s on superseded packages.
