@@ -35,7 +35,7 @@ body:
       label: What done looks like
       description: Checks a contributor can run, one per line. Each is a spec name or a command, with its expected result.
       placeholder: |
-        - [ ] `crystal spec spec/some_spec.cr`: the new example passes.
+        - [ ] `crystal-alpha spec spec/some_spec.cr`: the new example passes.
     validations:
       required: true
   - type: textarea

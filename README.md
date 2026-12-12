@@ -47,7 +47,7 @@ It is inspired by [goose](https://bitbucket.org/liamstask/goose/), and some code
 
 ## Command line
 
-To create a new migration use the `scaffold` subcommand. For example, `micrate scaffold add_users_table` will create a new SQL migration file with a name such as `db/migrations/20160524162446_add_users_table.sql` that looks like this:
+To create a new migration use the `scaffold` subcommand. For example, `micrate scaffold add_users_table` will create a new SQL migration file with a name such as `db/migrations/20160524162446_add_users_table.sql` with a timestamp prefix. The following template is from `master`. Release 0.15.1 generates the section headers without the placeholder statements.
 
 ```sql
 -- +micrate Up
