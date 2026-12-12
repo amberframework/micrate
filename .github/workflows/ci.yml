@@ -22,7 +22,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Test workflow concurrency
-        run: ruby scripts/ci_concurrency_test.rb
+        run: >-
+          docker run --rm --network none --volume "$PWD:/repo:ro" --workdir /repo
+          ruby:3.3.10-slim-bookworm@sha256:5e91410f3dd304de860361dbb7f1eb0347b9675dc4e21036c1d36a309da25b82
+          ruby scripts/ci_concurrency_test.rb
       - name: Refresh apt package index
         # install-crystal runs apt-get install without an update, so a stale
         # runner image index 404s on superseded packages.
