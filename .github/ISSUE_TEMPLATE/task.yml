@@ -1,0 +1,41 @@
+name: Task
+description: Work that is neither a bug nor a feature, such as docs, tests, CI, a refactor or a dependency update.
+labels: ["kind:task"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Keep it short. Planning to do it yourself? Read [CONTRIBUTING.md](https://github.com/amberframework/micrate/blob/master/.github/CONTRIBUTING.md) and comment `/claim` on the issue before you start.
+  - type: checkboxes
+    id: before
+    attributes:
+      label: Before you file
+      options:
+        - label: I searched open and closed issues and pull requests for this, and linked any I found.
+          required: true
+  - type: textarea
+    id: what-is-wrong
+    attributes:
+      label: What needs doing, and why
+      description: Two or three sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: found
+    attributes:
+      label: What we found
+      description: The facts that changed the picture, as a short list. Give a file and line for each.
+      placeholder: |
+        - `path/to/file.cr:LINE`: what it does.
+  - type: textarea
+    id: done
+    attributes:
+      label: What done looks like
+      description: Checks a contributor can run, one per line. Each is a spec name or a command, with its expected result.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: What this issue leaves out.

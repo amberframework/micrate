@@ -1,0 +1,116 @@
+name: Contributor process
+
+# Handles the two claim commands in an issue comment, each on a line of its
+# own:
+#   /claim    assigns the commenter and adds the `claimed` label, when nobody
+#             holds the issue.
+#   /release  gives the claim up (the holder or a maintainer).
+# The same steps run in amberframework/amber (.github/CONTRIBUTING.md).
+#
+# Safety: the comment text reaches the script only through an environment
+# variable, as data; no `${{ }}` expression holding it sits in a `run:` line.
+# The token has no permission by default and this job asks for issues: write
+# only. No third-party action is used, so there is nothing to pin: the job
+# calls the gh CLI that GitHub's runner image ships.
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  claim-or-release:
+    name: Handle /claim and /release
+    # Pull requests are issues too; claims belong to issues only.
+    if: ${{ !github.event.issue.pull_request && github.event.comment.user.type != 'Bot' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
+      COMMENTER: ${{ github.event.comment.user.login }}
+      COMMENTER_ASSOCIATION: ${{ github.event.comment.author_association }}
+      COMMENT_BODY: ${{ github.event.comment.body }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - name: Claim or release the issue
+        shell: bash
+        run: |
+          set -euo pipefail
+          lines="$(printf '%s\n' "$COMMENT_BODY" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          wants_claim=false
+          wants_release=false
+          printf '%s\n' "$lines" | grep -qx '/claim' && wants_claim=true
+          printf '%s\n' "$lines" | grep -qx '/release' && wants_release=true
+          if [ "$wants_claim" = false ] && [ "$wants_release" = false ]; then
+            echo "No command in this comment."
+            exit 0
+          fi
+
+          reply() {
+            gh api -X POST "repos/$REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$1" > /dev/null
+            echo "Replied: $(printf '%s' "$1" | head -n 1)"
+          }
+
+          issue="$(gh api "repos/$REPOSITORY/issues/$ISSUE_NUMBER")"
+          state="$(jq -r '.state' <<< "$issue")"
+          holders="$(jq -r '[.assignees[].login] | join(" ")' <<< "$issue")"
+          has_label="$(jq -r '[.labels[].name] | index("claimed") != null' <<< "$issue")"
+          lapse="A claim is a promise to work on the issue. When you stop, comment \`/release\` on a line of its own so someone else can take it."
+
+          if [ "$wants_claim" = true ]; then
+            if [ "$state" != "open" ]; then
+              reply "@$COMMENTER, this issue is closed, so it cannot be claimed. Pick an open issue, or ask here for this one to be reopened."
+              exit 0
+            fi
+            if [[ " $holders " == *" $COMMENTER "* ]]; then
+              [ "$has_label" = true ] || gh api -X POST "repos/$REPOSITORY/issues/$ISSUE_NUMBER/labels" -f 'labels[]=claimed' > /dev/null
+              reply "@$COMMENTER, you already hold this issue. Comment \`/release\` on a line of its own when you stop."
+              exit 0
+            fi
+            if [ -n "$holders" ]; then
+              reply "@$COMMENTER, this issue is already claimed by $holders, so it stays with them. Pick another issue, or ask here whether they want help."
+              exit 0
+            fi
+            if [ "$has_label" = true ]; then
+              reply "@$COMMENTER, this issue carries the \`claimed\` label with no assignee, so someone holds it outside this workflow. A maintainer will say here who holds it; until then, pick another issue."
+              exit 0
+            fi
+            assigned="$(gh api -X POST "repos/$REPOSITORY/issues/$ISSUE_NUMBER/assignees" -f "assignees[]=$COMMENTER" --jq '[.assignees[].login] | index(env.COMMENTER) != null')"
+            if [ "$assigned" != true ]; then
+              reply "@$COMMENTER, GitHub did not accept you as an assignee, so the claim is not recorded. A maintainer will assign you; until then, nobody else can see the claim."
+              exit 0
+            fi
+            gh api -X POST "repos/$REPOSITORY/issues/$ISSUE_NUMBER/labels" -f 'labels[]=claimed' > /dev/null
+            reply "@$COMMENTER now holds this issue: you are assigned and it carries the \`claimed\` label, so other contributors and their agents will pick other work.
+
+          Next: open a draft pull request against \`$DEFAULT_BRANCH\` with \`Closes #$ISSUE_NUMBER\` (or \`Part of #$ISSUE_NUMBER\`) in its description. The pull request check fails without a link to an issue you claimed.
+
+          $lapse"
+            exit 0
+          fi
+
+          # /release
+          is_holder=false
+          [[ " $holders " == *" $COMMENTER "* ]] && is_holder=true
+          is_maintainer=false
+          case "$COMMENTER_ASSOCIATION" in OWNER|MEMBER|COLLABORATOR) is_maintainer=true ;; esac
+          if [ "$is_holder" = false ] && [ "$is_maintainer" = false ]; then
+            reply "@$COMMENTER, only the holder of an issue or a maintainer can release it."
+            exit 0
+          fi
+          if [ -z "$holders" ] && [ "$has_label" = false ]; then
+            reply "@$COMMENTER, nobody holds this issue, so there is nothing to release."
+            exit 0
+          fi
+          for holder in $holders; do
+            gh api -X DELETE "repos/$REPOSITORY/issues/$ISSUE_NUMBER/assignees" -f "assignees[]=$holder" > /dev/null
+          done
+          if [ "$has_label" = true ]; then
+            gh api -X DELETE "repos/$REPOSITORY/issues/$ISSUE_NUMBER/labels/claimed" > /dev/null
+          fi
+          reply "@$COMMENTER released this issue. It is open to anyone: comment \`/claim\` on a line of its own to take it. A branch left behind stays, and the next person may build on it with credit."

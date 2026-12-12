@@ -1,0 +1,104 @@
+name: Contributor process (pull request)
+
+# The check every pull request runs: its description must link an issue the
+# author claimed. Accepted links are a closing keyword (Closes, Fixes,
+# Resolves) or `Part of`, followed by #N. The linked issue must be open,
+# carry the `claimed` label and be assigned to the pull request's author.
+# Two exceptions: a line `No issue: <why, in three words or more>` (a typo or
+# a broken link), and pull requests Dependabot opens.
+#
+# Runs on every pull request, whatever its target branch, with a read-only
+# token: it reads the description and the linked issues and writes nothing, so
+# a fork's pull request is judged the same way. Make this check required
+# in the branch rules so it blocks the merge button.
+# The same rule runs in amberframework/amber (.github/CONTRIBUTING.md).
+#
+# Safety: the description and title reach the script only through an
+# environment variable, as data. No third-party action is used.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  issue-is-claimed-by-author:
+    name: Pull request links an issue its author claimed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      AUTHOR: ${{ github.event.pull_request.user.login }}
+      PULL_REQUEST_BODY: ${{ github.event.pull_request.body }}
+    steps:
+      - name: Check the linked issue
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$AUTHOR" = "dependabot[bot]" ]; then
+            echo "Dependabot pull requests need no claimed issue."
+            exit 0
+          fi
+
+          # Template comments are not part of the description.
+          description="$(printf '%s' "$PULL_REQUEST_BODY" | tr -d '\r' | perl -0pe 's/<!--.*?-->//gs')"
+
+          reason="$(printf '%s\n' "$description" | sed -n -E 's/^[[:space:]]*-?[[:space:]]*[Nn][Oo] [Ii][Ss][Ss][Uu][Ee]:[[:space:]]*(.*)$/\1/p' | head -n 1)"
+          if [ -n "$reason" ]; then
+            words="$(printf '%s' "$reason" | wc -w | tr -d ' ')"
+            if [ "$words" -ge 3 ]; then
+              echo "No issue: $reason"
+              exit 0
+            fi
+            echo "::error::A \"No issue:\" line needs a reason of at least three words."
+            exit 1
+          fi
+
+          numbers="$(printf '%s\n' "$description" \
+            | grep -oiE "\b(close[sd]?|fix(e[sd])?|resolve[sd]?|part of):?[[:space:]]+((https://github\.com/$REPOSITORY/issues/|$REPOSITORY#|#))[0-9]+" \
+            | grep -oE '[0-9]+$' | awk '!seen[$0]++' | head -n 11 || true)"
+          if [ -z "$numbers" ]; then
+            echo "::error::The description links no issue. Claim an issue with /claim, then write \`Closes #N\` or \`Part of #N\` in the description. For a typo or a broken link, write \`No issue: <why>\`."
+            exit 1
+          fi
+          if [ "$(printf '%s\n' "$numbers" | wc -l | tr -d ' ')" -gt 10 ]; then
+            echo "::error::The description links more than 10 issues."
+            exit 1
+          fi
+
+          failed=false
+          for number in $numbers; do
+            issue="$(gh api "repos/$REPOSITORY/issues/$number" 2>/dev/null || true)"
+            if [ -z "$issue" ]; then
+              echo "::error::#$number is not an issue in $REPOSITORY."
+              failed=true
+              continue
+            fi
+            if [ "$(jq -r 'has("pull_request")' <<< "$issue")" = true ]; then
+              echo "::error::#$number is a pull request, not an issue."
+              failed=true
+              continue
+            fi
+            if [ "$(jq -r '.state' <<< "$issue")" != open ]; then
+              echo "::error::Issue #$number is closed. Link an open issue you claimed."
+              failed=true
+              continue
+            fi
+            if [ "$(jq -r '[.labels[].name] | index("claimed") != null' <<< "$issue")" != true ]; then
+              echo "::error::Issue #$number is not claimed. Comment /claim on it first."
+              failed=true
+              continue
+            fi
+            if [ "$(jq -r --arg author "$AUTHOR" '[.assignees[].login] | index($author) != null' <<< "$issue")" != true ]; then
+              echo "::error::Issue #$number is claimed by someone else (or by nobody in particular). Pick another issue, or ask its holder."
+              failed=true
+              continue
+            fi
+            echo "Issue #$number is claimed by @$AUTHOR."
+          done
+          [ "$failed" = false ]

@@ -1,21 +1,51 @@
-# micrate
+<a href="#command-line">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-dark.svg">
+  <img src="docs/brand/hero-light.svg" width="100%" alt="Micrate: change the schema in plain SQL. Gemma, the Amber crew's file handler, guides a glowing crate along a conveyor belt. Beside her a panel types micrate up and shows the migration it applied.">
+</picture>
+</a>
 
-Micrate is a database migration tool written in Crystal.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/badges-dark.svg">
+    <img src="docs/brand/badges-light.svg" alt="Plain SQL files. Postgres, MySQL, SQLite3. CLI and Crystal API. MIT license.">
+  </picture>
+</p>
 
-It is inspired by [goose](https://bitbucket.org/liamstask/goose/). Some code was ported from there too, so check it out.
+<p align="center">
+  <b>Micrate is a database migration tool written in Crystal.</b><br>
+  Write each change as plain SQL with an Up and a Down. Run it from the command line or from your own code.
+</p>
 
-Micrate currently supports migrations for Postgres, Mysql and SQLite3, but it should be easy to add support for any other database engine with an existing [crystal-db API](https://github.com/crystal-lang/crystal-db) driver.
+## Install
+
+```bash
+brew tap amberframework/micrate
+brew install micrate
+micrate help
+```
+
+Or take the standalone binary from the [releases page](https://github.com/amberframework/micrate/releases). Micrate connects to the database named by the `DATABASE_URL` environment variable.
+
+Micrate is Amber V2's migration tool: apps made by [`amber new`](https://github.com/amberframework/amber_cli) run their `.sql` migrations through it. It works in any Crystal project.
+
+## How it works
+
+```mermaid
+flowchart LR
+  A["db/migrations/*.sql<br/>-- +micrate Up<br/>-- +micrate Down"] -->|micrate up| B[("your database")]
+  B --> C["history table<br/>micrate_db_version"]
+  C -->|micrate status| D["Applied and Pending"]
+  B -->|micrate down / redo| A
+  classDef amber fill:#FFF0D7,stroke:#A93D08,color:#211914
+  classDef store fill:#A93D08,stroke:#A93D08,color:#FFF9EF
+  class A,D amber
+  class B,C store
+```
+
+It is inspired by [goose](https://bitbucket.org/liamstask/goose/), and some code was ported from there. Micrate supports Postgres, MySQL and SQLite3, and any other database with a [crystal-db](https://github.com/crystal-lang/crystal-db) driver is easy to add.
 
 ## Command line
-
-To install the standalone binary tool check out the releases page, or use homebrew:
-
-```
-$ brew tap amberframework/micrate
-$ brew install micrate
-```
-
-Execute `micrate help` for usage instructions. Micrate will connect to the database specified by the `DATABASE_URL` environment variable.
 
 To create a new migration use the `scaffold` subcommand. For example, `micrate scaffold add_users_table` will create a new SQL migration file with a name such as `db/migrations/20160524162446_add_users_table.sql` that looks like this:
 
@@ -97,9 +127,10 @@ To use the Crystal API, add this to your application's `shard.yml`:
 dependencies:
   micrate:
     github: amberframework/micrate
+    version: 0.15.1
 ```
 
-This allows you to programatically use micrate's features. You'll see the `Micrate` module has an equivalent for every CLI command. If you need to use micrate's CLI without installing the tool (which could be convenient in a CI environment), you can write a runner script as follows:
+This allows you to use Micrate's features from Crystal. You'll see the `Micrate` module has an equivalent for every CLI command. If you need to use micrate's CLI without installing the tool (which could be convenient in a CI environment), you can write a runner script as follows:
 
 ```crystal
 #! /usr/bin/env crystal
@@ -114,6 +145,9 @@ require "pg"
 Micrate::DB.connection_url = "postgresql://..."
 Micrate::Cli.run
 ```
+
+> [!NOTE]
+> `Micrate::Runner` and the errors described below are on `master` and ship in the next release; release 0.15.1 does not have them. To use them now, point the dependency at a commit of `master` (`commit: <full commit SHA>` in place of `version:`) and let `shard.lock` record its checksum.
 
 To run migrations from your own code without the CLI, give a `Micrate::Runner` its own connection URL:
 
@@ -159,12 +193,18 @@ statement. Outside quotes they start a comment, as in SQL.
 
 ## Contributing
 
-1. Fork it ( https://github.com/amberframework/micrate/fork )
-2. Create your feature branch (git checkout -b my-new-feature)
-3. Commit your changes (git commit -am 'Add some feature')
-4. Push to the branch (git push origin my-new-feature)
-5. Create a new Pull Request
+Micrate follows [Amber's contributor process](.github/CONTRIBUTING.md): start from an issue, comment `/claim` on it, then open a pull request that says `Closes #N`. A check on every pull request reads that link. [Questions and help](.github/SUPPORT.md) go to Discord or Discussions, and [security problems](.github/SECURITY.md) go to private reporting.
 
 ## Contributors
 
-- [juanedi](https://github.com/juanedi)  - creator, maintainer
+- [juanedi](https://github.com/juanedi) - creator
+- Isaac Sloan and [Dru Jensen](https://github.com/drujensen) - maintainers
+
+<p align="center">
+<a href="https://amberframework.org">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/amber-lockup-dark.svg">
+  <img src="docs/brand/amber-lockup-light.svg" height="64" alt="Amber Framework">
+</picture>
+</a>
+</p>
