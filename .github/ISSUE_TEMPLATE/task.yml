@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Keep it short. Planning to do it yourself? Read [CONTRIBUTING.md](https://github.com/amberframework/micrate/blob/master/.github/CONTRIBUTING.md) and comment `/claim` on the issue before you start.
+        Keep it short. Planning to do it yourself? Read [CONTRIBUTING.md](https://github.com/amberframework/micrate/blob/master/.github/CONTRIBUTING.md). Read the thread and ask a maintainer to confirm who will take the work.
   - type: checkboxes
     id: before
     attributes:

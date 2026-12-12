@@ -1,4 +1,4 @@
-<!-- Keep each heading. In Issue, link up to ten claimed issues. Maintainers with write access fixing a typo or broken link may replace the example with No issue: followed by at least three words on that line. -->
+<!-- Link the issue with Closes #N or Part of #N. Explain any exception allowed by CONTRIBUTING.md. -->
 
 ## Issue
 Closes #<!-- number -->
@@ -13,8 +13,9 @@ Closes #<!-- number -->
 <!-- List each changed path and what changed there. -->
 
 ## Boundaries
-| Input | Smallest valid | Largest valid | Outside or missing | Expected error |
-|---|---|---|---|---|
+<!-- Name the spec and any published standard that defines each boundary. -->
+| Input | Smallest valid | Largest valid | Outside or missing | Expected error | Spec |
+|---|---|---|---|---|---|
 
 ## Why
 <!-- The problem and its evidence (failing spec, measurement, report), readable without opening the issue. -->

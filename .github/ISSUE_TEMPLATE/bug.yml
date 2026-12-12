@@ -7,7 +7,7 @@ body:
       value: |
         Keep it short: people read an issue they can take in at a glance. Put long logs and traces in the last field or in an attached file. Mark every type, method, file and setting as code.
 
-        **Planning to fix it yourself?** Read [CONTRIBUTING.md](https://github.com/amberframework/micrate/blob/master/.github/CONTRIBUTING.md) and comment `/claim` on the issue before you write code.
+        **Planning to fix it yourself?** Read [CONTRIBUTING.md](https://github.com/amberframework/micrate/blob/master/.github/CONTRIBUTING.md). Read the thread and ask a maintainer to confirm who will take the work.
   - type: checkboxes
     id: before
     attributes:
