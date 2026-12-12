@@ -147,7 +147,7 @@ Micrate::Cli.run
 ```
 
 > [!NOTE]
-> `Micrate::Runner` and the errors described below are on `master` and ship in the next release; release 0.15.1 does not have them. To use them now, point the dependency at a commit of `master` (`commit: <full commit SHA>` in place of `version:`) and let `shard.lock` record its checksum.
+> Release 0.15.1 already includes `Micrate::UnorderedMigrationsException`. On `master` it inherits from the new `Micrate::Error` base class. The runner, `MigrationFailed`, `InvalidMigration`, `DuplicateMigrationVersion` and `MissingMigrationFile` described below are also on `master`. To try them, pin a full commit SHA in `shard.yml` and commit the checksum in `shard.lock`.
 
 To run migrations from your own code without the CLI, give a `Micrate::Runner` its own connection URL:
 
@@ -158,7 +158,7 @@ runner.connect { |db| runner.up(db) }
 
 ## When a migration fails
 
-`micrate up`, `down` and `redo` exit with status 1 when a migration fails, so a
+On `master`, `micrate up`, `down` and `redo` exit with status 1 when a migration fails, so a
 deployment stops there. From Crystal, the same calls raise:
 
 - `Micrate::MigrationFailed` when the database rejects a statement. The driver's

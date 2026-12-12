@@ -1,104 +1,109 @@
 name: Contributor process (pull request)
 
-# The check every pull request runs: its description must link an issue the
-# author claimed. Accepted links are a closing keyword (Closes, Fixes,
-# Resolves) or `Part of`, followed by #N. The linked issue must be open,
-# carry the `claimed` label and be assigned to the pull request's author.
-# Two exceptions: a line `No issue: <why, in three words or more>` (a typo or
-# a broken link), and pull requests Dependabot opens.
+# The enforcer. Every pull request must link the issue it works on, and the
+# author must hold that issue: `Closes #N`, `Fixes #N`, `Resolves #N` or
+# `Part of #N` for an open issue that has the `claimed` label and the author
+# as an assignee (comment /claim on the issue). A maintainer fixing a typo or broken link may say
+# `No issue: <at least three words>` under ## Issue instead; a reviewer judges whether the reason holds. Dependabot
+# is exempt. The job is red until the link is right, and it runs again on
+# every edit of the description.
 #
-# Runs on every pull request, whatever its target branch, with a read-only
-# token: it reads the description and the linked issues and writes nothing, so
-# a fork's pull request is judged the same way. Make this check required
-# in the branch rules so it blocks the merge button.
-# The same rule runs in amberframework/amber (.github/CONTRIBUTING.md).
-#
-# Safety: the description and title reach the script only through an
-# environment variable, as data. No third-party action is used.
+# Safety: the token is read-only and the link job reads the pull request's text as
+# data. Only the separate read-only test job checks out the workflow fixtures.
 
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review]
 
-permissions:
-  contents: read
-  issues: read
-  pull-requests: read
+permissions: {}
 
 jobs:
-  issue-is-claimed-by-author:
+  issue-is-linked-and-claimed:
     name: Pull request links an issue its author claimed
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    env:
-      GH_TOKEN: ${{ github.token }}
-      REPOSITORY: ${{ github.repository }}
-      AUTHOR: ${{ github.event.pull_request.user.login }}
-      PULL_REQUEST_BODY: ${{ github.event.pull_request.body }}
+    permissions:
+      issues: read
+      pull-requests: read
     steps:
-      - name: Check the linked issue
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ "$AUTHOR" = "dependabot[bot]" ]; then
-            echo "Dependabot pull requests need no claimed issue."
-            exit 0
-          fi
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const author = pr.user.login;
+            if (author === 'dependabot[bot]') {
+              core.notice('Pull request by a bot: the issue link is not required.');
+              return;
+            }
+            const body = (pr.body || '').replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/\r/g, '');
+            const sections = body.split(/^##[ \t]+/m).slice(1);
+            const text = sections.find(s => /^Issue[ \t]*$/i.test(s.split('\n', 1)[0])) || '';
+            const slug = (context.repo.owner + '/' + context.repo.repo).toLowerCase();
+            const numbers = new Set();
+            const linkPattern = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|part of):?[ \t]+(?:(?:https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/)|(?:([\w.-]+\/[\w.-]+))?#)([1-9]\d*)\b/gi;
+            for (const match of body.matchAll(linkPattern)) {
+              const target = match[1] || match[2];
+              if (target && target.toLowerCase() !== slug) continue;
+              const number = Number(match[3]);
+              if (!Number.isSafeInteger(number)) return core.setFailed('Invalid issue number.');
+              numbers.add(number);
+            }
+            const reason = text.match(/^[ \t]*-?[ \t]*No issue:[ \t]*([^\n]*)$/im)?.[1].trim();
+            const noIssue = reason && !reason.startsWith('<') &&
+              reason.split(/[ \t]+/).filter(word => /[\p{L}\p{N}]/u.test(word)).length >= 3;
 
-          # Template comments are not part of the description.
-          description="$(printf '%s' "$PULL_REQUEST_BODY" | tr -d '\r' | perl -0pe 's/<!--.*?-->//gs')"
+            const problems = [];
+            if (numbers.size === 0 && noIssue) {
+              const {data} = await github.rest.repos.getCollaboratorPermissionLevel({...context.repo, username: author});
+              if (!['admin', 'maintain', 'write'].includes(data.permission)) {
+                return core.setFailed('Only a maintainer with write access can request an exception. Link a claimed issue.');
+              }
+              core.notice('Maintainer exception. A reviewer must check the reason.');
+              return;
+            }
+            if (numbers.size === 0) {
+              problems.push('In ## Issue, link a claimed issue with `Closes #N` or `Part of #N`, or give a reason with `No issue:` on one line.');
+            }
+            if (numbers.size > 10) {
+              problems.push('Link at most 10 distinct issues.');
+            }
+            for (const number of numbers.size <= 10 ? numbers : []) {
+              let issue;
+              try {
+                issue = (await github.rest.issues.get({ ...context.repo, issue_number: number })).data;
+              } catch (error) {
+                if (error.status !== 404) throw error;
+                problems.push('#' + number + ' was not found in this repository.');
+                continue;
+              }
+              if (issue.pull_request) { problems.push('#' + number + ' is a pull request, not an issue.'); continue; }
+              if (issue.state !== 'open') { problems.push('#' + number + ' is closed.'); continue; }
+              const labels = issue.labels.map((label) => (typeof label === 'string' ? label : label.name));
+              const holders = issue.assignees.map((assignee) => assignee.login);
+              if (!labels.includes('claimed')) {
+                problems.push('#' + number + ' is not claimed. Comment `/claim` on the issue first.');
+              } else if (!holders.includes(author)) {
+                const who = holders.length > 0 ? holders.map((login) => '@' + login).join(', ') : 'nobody';
+                problems.push('#' + number + ' is held by ' + who + ', not by @' + author + '. Ask on the issue, or pick another.');
+              }
+            }
+            if (problems.length > 0) {
+              const list = problems.map((problem) => '- ' + problem).join('\n');
+              await core.summary.addHeading('Contributor process').addRaw(list, true).write();
+              core.setFailed('The pull request does not meet the contributor process:\n' + list);
+            } else {
+              core.notice('Linked issues are claimed by the author: ' + [...numbers].map((number) => '#' + number).join(', '));
+            }
 
-          reason="$(printf '%s\n' "$description" | sed -n -E 's/^[[:space:]]*-?[[:space:]]*[Nn][Oo] [Ii][Ss][Ss][Uu][Ee]:[[:space:]]*(.*)$/\1/p' | head -n 1)"
-          if [ -n "$reason" ]; then
-            words="$(printf '%s' "$reason" | wc -w | tr -d ' ')"
-            if [ "$words" -ge 3 ]; then
-              echo "No issue: $reason"
-              exit 0
-            fi
-            echo "::error::A \"No issue:\" line needs a reason of at least three words."
-            exit 1
-          fi
-
-          numbers="$(printf '%s\n' "$description" \
-            | grep -oiE "\b(close[sd]?|fix(e[sd])?|resolve[sd]?|part of):?[[:space:]]+((https://github\.com/$REPOSITORY/issues/|$REPOSITORY#|#))[0-9]+" \
-            | grep -oE '[0-9]+$' | awk '!seen[$0]++' | head -n 11 || true)"
-          if [ -z "$numbers" ]; then
-            echo "::error::The description links no issue. Claim an issue with /claim, then write \`Closes #N\` or \`Part of #N\` in the description. For a typo or a broken link, write \`No issue: <why>\`."
-            exit 1
-          fi
-          if [ "$(printf '%s\n' "$numbers" | wc -l | tr -d ' ')" -gt 10 ]; then
-            echo "::error::The description links more than 10 issues."
-            exit 1
-          fi
-
-          failed=false
-          for number in $numbers; do
-            issue="$(gh api "repos/$REPOSITORY/issues/$number" 2>/dev/null || true)"
-            if [ -z "$issue" ]; then
-              echo "::error::#$number is not an issue in $REPOSITORY."
-              failed=true
-              continue
-            fi
-            if [ "$(jq -r 'has("pull_request")' <<< "$issue")" = true ]; then
-              echo "::error::#$number is a pull request, not an issue."
-              failed=true
-              continue
-            fi
-            if [ "$(jq -r '.state' <<< "$issue")" != open ]; then
-              echo "::error::Issue #$number is closed. Link an open issue you claimed."
-              failed=true
-              continue
-            fi
-            if [ "$(jq -r '[.labels[].name] | index("claimed") != null' <<< "$issue")" != true ]; then
-              echo "::error::Issue #$number is not claimed. Comment /claim on it first."
-              failed=true
-              continue
-            fi
-            if [ "$(jq -r --arg author "$AUTHOR" '[.assignees[].login] | index($author) != null' <<< "$issue")" != true ]; then
-              echo "::error::Issue #$number is claimed by someone else (or by nobody in particular). Pick another issue, or ask its holder."
-              failed=true
-              continue
-            fi
-            echo "Issue #$number is claimed by @$AUTHOR."
-          done
-          [ "$failed" = false ]
+  contributor-tests:
+    name: Test contributor workflows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - run: node --test .github/contributor.test.cjs
