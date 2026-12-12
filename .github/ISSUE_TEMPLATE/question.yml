@@ -1,0 +1,11 @@
+name: Question or early idea
+description: Ask how something works or discuss a proposal before opening a change request.
+labels: ["kind:question"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to know?
+      description: Describe your goal and what you have tried. Keep credentials and private data out of your example.
+    validations:
+      required: true

@@ -1,0 +1,89 @@
+name: Bug
+description: Micrate does something it should not, or fails to do what its docs say.
+labels: ["kind:bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Keep it short: people read an issue they can take in at a glance. Put long logs and traces in the last field or in an attached file. Mark every type, method, file and setting as code.
+
+        **Planning to fix it yourself?** Read [CONTRIBUTING.md](https://github.com/amberframework/micrate/blob/master/.github/CONTRIBUTING.md). Read the thread and ask a maintainer to confirm who will take the work.
+  - type: checkboxes
+    id: before
+    attributes:
+      label: Before you file
+      options:
+        - label: I searched open and closed issues and pull requests for this problem, and linked any I found.
+          required: true
+        - label: This is not a security problem. A security problem goes to private vulnerability reporting (SECURITY.md), never to a public issue.
+          required: true
+  - type: textarea
+    id: what-is-wrong
+    attributes:
+      label: What is wrong
+      description: The symptom a person would recognize, in two or three sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: The smallest program, command or spec that shows it, as numbered steps.
+      placeholder: |
+        1.
+        2.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+      description: What should happen.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+      description: What happens instead, and how often.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: "Micrate version"
+      description: The release number or commit you ran.
+      placeholder: "the release number, or the commit if you build from source"
+    validations:
+      required: true
+  - type: input
+    id: crystal-version
+    attributes:
+      label: Crystal version
+      description: "The first line of `crystal --version` (or `crystal-alpha --version`)."
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system
+      description: Name and version, and the CPU (Apple Silicon, x86_64, ARM64).
+    validations:
+      required: true
+  - type: dropdown
+    id: database
+    attributes:
+      label: Database
+      options:
+        - PostgreSQL
+        - MySQL
+        - SQLite3
+        - Not database related
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Logs and output
+      description: Error messages and stack traces. Pasted as text, not as a picture.
+      render: shell
