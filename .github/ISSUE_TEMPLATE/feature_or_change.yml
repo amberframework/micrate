@@ -1,0 +1,45 @@
+name: Feature or change
+description: Micrate should do something new, or do something differently.
+labels: ["kind:enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Keep it short: people read an issue they can take in at a glance. Mark every type, method, file and setting as code.
+
+        An idea nobody has agreed to yet is welcome in [Discussions](https://github.com/amberframework/amber/discussions) first. Planning to build it yourself? Read [CONTRIBUTING.md](https://github.com/amberframework/micrate/blob/master/.github/CONTRIBUTING.md). Read the thread and ask a maintainer to confirm who will take the work.
+  - type: checkboxes
+    id: before
+    attributes:
+      label: Before you file
+      options:
+        - label: I searched open and closed issues and pull requests for this, and linked any I found.
+          required: true
+  - type: textarea
+    id: need
+    attributes:
+      label: What an application cannot do today
+      description: Name the need, not the implementation, in two or three sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: The smallest change that meets the need, with a short code sample of how it would read.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: What done looks like
+      description: Checks a contributor can run, one per line. Each is a spec name or a command, with its expected result.
+      placeholder: |
+        - [ ] `crystal-alpha spec spec/some_spec.cr`: the new example passes.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and scope
+      description: What you considered instead, and what this leaves out.
