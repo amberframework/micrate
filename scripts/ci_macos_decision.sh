@@ -64,7 +64,9 @@ while IFS= read -r path; do
     git cat-file -e "${commit}:${path}" 2>/dev/null || continue
     found=1
     source="$(git show "${commit}:${path}" 2>/dev/null)" || decide run
-    if printf '%s\n' "$source" | grep -qE "$PLATFORM_CODE"; then
+    # A here-string, not a pipe: with pipefail, grep -q closing a pipe early
+    # on a large file would turn a match into a failure.
+    if grep -qE "$PLATFORM_CODE" <<< "$source"; then
       decide run
     fi
   done

@@ -71,6 +71,10 @@ check "unknown event" run EVENT_NAME=merge_group
 check "no event" run EVENT_NAME=
 check "push with no REF" run EVENT_NAME=push REF=
 check "push with a ref outside refs/" run EVENT_NAME=push REF=main
+# A file larger than a pipe buffer with its platform code near the top, so
+# a reader that stops at the first match leaves most of the file unread.
+branch large-file; { printf '{%% if flag?(:darwin) %%}{%% end %%}\n'; for i in $(seq 1 4000); do printf '# filler line %05d of a large source file\n' "$i"; done; } > src/app/large.cr; git add -A; git commit -qm large-base; large_base="$(git rev-parse HEAD)"; printf '# note\n' >> src/app/large.cr; h="$(commit large)"
+check "large file (over 64 KB) with flag?(:darwin) near the top" run EVENT_NAME=pull_request BASE_REPO=o/r HEAD_REPO=o/r BASE_SHA="$large_base" HEAD_SHA="$h"
 branch libc-call; printf 'module App\n  PID = LibC.getpid\nend\n' > src/app/plain.cr; h="$(commit libc)"; pr "LibC call added" run "$h"
 branch fun-added; printf 'fun app_callback(value : Int32) : Int32\n  value\nend\n' > src/app/callback.cr; h="$(commit fun)"; pr "top-level fun added" run "$h"
 
