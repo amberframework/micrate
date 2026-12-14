@@ -2,6 +2,7 @@
 # Tests scripts/ci_macos_decision.sh against fixture histories.
 set -euo pipefail
 script="$(cd "$(dirname "$0")" && pwd)/ci_macos_decision.sh"
+root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 cd "$work"
@@ -17,13 +18,8 @@ printf 'name: CI\n' > .github/workflows/ci.yml
 git add -A && git commit -qm base
 base="$(git rev-parse HEAD)"
 
-export MACOS_PATHS='^\.github/workflows/
-^scripts/ci_macos_decision
-^shard\.(yml|lock)$
-\.(c|h|m|mm|swift|s|S)$
-^src/micrate/db/sqlite3\.cr$
-^src/micrate-wrapper\.cr$
-^scripts/(install_pinned_minecart|compile_entry_points|exercise_cli|exercise_concurrent_runs)\.sh$'
+# The cases run against the list CI uses, read from the workflow.
+export MACOS_PATHS="$(ruby "$root/scripts/ci_macos_workflow_check.rb" paths "$root/.github/workflows/ci.yml")" || exit 1
 failures=0
 check() { # name expected [env assignments...] -- with HEAD_SHA set by caller
   local name="$1" expected="$2"; shift 2
@@ -73,6 +69,26 @@ check "push to release branch" run EVENT_NAME=push REF=refs/heads/release/2.0
 check "push to default branch" skip EVENT_NAME=push REF=refs/heads/main
 check "unknown event" run EVENT_NAME=merge_group
 check "no event" run EVENT_NAME=
+check "push with no REF" run EVENT_NAME=push REF=
+check "push with a ref outside refs/" run EVENT_NAME=push REF=main
+branch libc-call; printf 'module App\n  PID = LibC.getpid\nend\n' > src/app/plain.cr; h="$(commit libc)"; pr "LibC call added" run "$h"
+branch fun-added; printf 'fun app_callback(value : Int32) : Int32\n  value\nend\n' > src/app/callback.cr; h="$(commit fun)"; pr "top-level fun added" run "$h"
+
+# A changed file whose blob cannot be read runs macOS: a partial clone
+# (as CI checks out with filter: blob:none) whose remote is gone.
+branch unreadable; printf '# note\n' >> src/app/plain.cr; h="$(commit unreadable)"
+pr "plain change, blob readable" skip "$h"
+remote="$(mktemp -d)"
+git clone -q --bare "$work" "$remote/origin.git"
+git -C "$remote/origin.git" config uploadpack.allowFilter true
+git clone -q --filter=blob:none --no-checkout "file://$remote/origin.git" "$remote/partial"
+rm -rf "$remote/origin.git"
+cd "$remote/partial"
+pr "plain change, blob unreadable" run "$h"
+cd "$work"
+rm -rf "$remote"
+
+ruby "$root/scripts/ci_macos_workflow_check.rb" check "$root/.github/workflows/ci.yml" || failures=$((failures + 1))
 
 [ "$failures" -eq 0 ] || { echo "$failures failing case(s)"; exit 1; }
 echo "all cases pass"

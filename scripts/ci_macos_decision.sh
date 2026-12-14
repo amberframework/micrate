@@ -23,7 +23,7 @@ decide() { echo "$1"; exit 0; }
 
 # Platform code inside a Crystal file: an OS or architecture flag, a C
 # binding (`lib`, `fun`, `@[Link]`, LibC), in macro or runtime form.
-PLATFORM_CODE='flag\?\(\s*:?"?(darwin|macos|apple|linux|unix|win32|windows|bsd|freebsd|openbsd|netbsd|dragonfly|android|gnu|musl|aarch64|arm|arm64|armhf|x86_64|i386|bits32|bits64|wasm32|wasi|solaris)\b|^\s*lib\s+[A-Z]|@\[Link\b|\bLibC\b|^\s*fun\s+[a-z_]'
+PLATFORM_CODE='flag\?\(\s*:?"?(darwin|macos|apple|ios|iphone|tvos|watchos|visionos|linux|unix|win32|windows|bsd|freebsd|openbsd|netbsd|dragonfly|android|gnu|musl|aarch64|arm|arm64|armhf|x86_64|i386|bits32|bits64|wasm32|wasi|solaris)\b|^\s*lib\s+[A-Z]|@\[Link\b|\bLibC\b|^\s*fun\s+[a-z_]'
 
 case "${EVENT_NAME:-}" in
   workflow_dispatch) decide run ;;
@@ -54,14 +54,21 @@ if grep -qE -f <(printf '%s\n' "$patterns") "$paths_file"; then
 fi
 
 merge_base="$(git merge-base "$BASE_SHA" "$HEAD_SHA" 2>/dev/null)" || decide run
+# A changed .cr file is read at the merge base and at the head. A file that
+# cannot be read at either commit (absent from both, or its blob cannot be
+# fetched into this partial clone) runs macOS.
 while IFS= read -r path; do
   case "$path" in *.cr) ;; *) continue ;; esac
+  found=0
   for commit in "$merge_base" "$HEAD_SHA"; do
-    if git cat-file -e "${commit}:${path}" 2>/dev/null &&
-       git show "${commit}:${path}" | grep -qE "$PLATFORM_CODE"; then
+    git cat-file -e "${commit}:${path}" 2>/dev/null || continue
+    found=1
+    source="$(git show "${commit}:${path}" 2>/dev/null)" || decide run
+    if printf '%s\n' "$source" | grep -qE "$PLATFORM_CODE"; then
       decide run
     fi
   done
+  [ "$found" -eq 1 ] || decide run
 done < "$paths_file"
 
 decide skip
