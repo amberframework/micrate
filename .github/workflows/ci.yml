@@ -2,8 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [master, "release/**"]
+    tags: ["*"]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number > 0 && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
@@ -50,8 +52,49 @@ jobs:
       - name: Run specs
         run: crystal spec
 
+  # macOS runs on a pull request only when it changes platform-specific code;
+  # tags, release/** branches and manual runs get the full macOS suite.
+  # scripts/ci_macos_decision.sh holds the rules, and its test runs first.
+  macos-decision:
+    name: Decide whether macOS runs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Test the macOS decision
+        run: bash scripts/ci_macos_decision_test.sh
+      - name: Decide
+        id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE_REPO: ${{ github.repository }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # Platform-specific paths (extended regular expressions, one per line). Errs wide.
+          # Beyond the shared lines: the SQLite run lock (flock), the wrapper that
+          # finds and execs the compiled CLI, and the shell scripts the macOS job runs.
+          MACOS_PATHS: |
+            ^\.github/workflows/
+            ^scripts/ci_macos_decision
+            ^shard\.(yml|lock)$
+            \.(c|h|m|mm|swift|s|S)$
+            ^src/micrate/db/sqlite3\.cr$
+            ^src/micrate-wrapper\.cr$
+            ^scripts/(install_pinned_minecart|compile_entry_points|exercise_cli|exercise_concurrent_runs)\.sh$
+        run: echo "run=$( [ "$(bash scripts/ci_macos_decision.sh)" = run ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
+
   macos:
     name: Specs on Apple Silicon
+    needs: macos-decision
+    if: ${{ !cancelled() && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -250,3 +293,18 @@ jobs:
       - name: Run specs
         working-directory: micrate
         run: crystal spec --link-flags "-L$RUNNER_TEMP/sqlite-link"
+
+  macos-gate:
+    name: macOS
+    needs: [macos-decision, macos]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every macOS job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            case "$result" in success|skipped) ;; *) echo "a macOS job ended $result"; exit 1 ;; esac
+          done

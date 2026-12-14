@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Tests scripts/ci_macos_decision.sh against fixture histories.
+set -euo pipefail
+script="$(cd "$(dirname "$0")" && pwd)/ci_macos_decision.sh"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+git init -q
+git config user.name AgentC
+git config user.email agent_c@agentc.consulting
+mkdir -p src/app spec docs .github/workflows ext
+printf 'module App\n  def self.run; end\nend\n' > src/app/plain.cr
+printf 'module App\n  {%% if flag?(:darwin) %%}\n  X = 1\n  {%% end %%}\nend\n' > src/app/darwin_only.cr
+printf 'describe App do\nend\n' > spec/app_spec.cr
+printf '# Docs\n' > docs/guide.md
+printf 'name: CI\n' > .github/workflows/ci.yml
+git add -A && git commit -qm base
+base="$(git rev-parse HEAD)"
+
+export MACOS_PATHS='^\.github/workflows/
+^scripts/ci_macos_decision
+^shard\.(yml|lock)$
+\.(c|h|m|mm|swift|s|S)$
+^src/micrate/db/sqlite3\.cr$
+^src/micrate-wrapper\.cr$
+^scripts/(install_pinned_minecart|compile_entry_points|exercise_cli|exercise_concurrent_runs)\.sh$'
+failures=0
+check() { # name expected [env assignments...] -- with HEAD_SHA set by caller
+  local name="$1" expected="$2"; shift 2
+  local actual
+  actual="$(env "$@" bash "$script")"
+  if [ "$actual" = "$expected" ]; then echo "ok   $name -> $actual"
+  else echo "FAIL $name: expected $expected, got $actual"; failures=$((failures + 1)); fi
+}
+pr() { # name expected head_sha [extra env]
+  local name="$1" expected="$2" head="$3"; shift 3
+  check "$name" "$expected" EVENT_NAME=pull_request BASE_REPO=o/r HEAD_REPO=o/r BASE_SHA="$base" HEAD_SHA="$head" "$@"
+}
+branch() { git checkout -q -B "$1" "$base"; }
+commit() { git add -A && git commit -qm "$1" && git rev-parse HEAD; }
+
+branch spec-only;  printf 'it "x" { }\n' >> spec/app_spec.cr; h="$(commit spec)";      pr "spec-only change" skip "$h"
+branch docs-only;  printf 'more\n' >> docs/guide.md;           h="$(commit docs)";      pr "docs-only change" skip "$h"
+branch plain-src;  printf '# note\n' >> src/app/plain.cr;      h="$(commit plain)";     pr "source without platform code" skip "$h"
+branch flag-file;  printf '# note\n' >> src/app/darwin_only.cr; h="$(commit flag)";     pr "file with flag?(:darwin)" run "$h"
+branch flag-added; printf '{%% if flag?(:unix) %%}{%% end %%}\n' >> src/app/plain.cr; h="$(commit add)"; pr "flag?(:unix) added" run "$h"
+branch flag-gone;  git rm -q src/app/darwin_only.cr;           h="$(commit gone)";      pr "platform file deleted" run "$h"
+branch lib-added;  printf 'lib LibFoo\n  fun foo : Int32\nend\n' > src/app/binding.cr; h="$(commit lib)"; pr "lib binding added" run "$h"
+branch link-added; printf '@[Link("z")]\n' > src/app/linked.cr; h="$(commit link)";    pr "@[Link] added" run "$h"
+branch c-source;   printf 'int x;\n' > ext/shim.c;               h="$(commit c)";         pr "C source" run "$h"
+branch workflow;   printf '# x\n' >> .github/workflows/ci.yml;  h="$(commit wf)";        pr "workflow change" run "$h"
+branch manifest;   printf 'name: app\n' > shard.yml;            h="$(commit shard)";     pr "shard.yml change" run "$h"
+branch release-flag; printf '{%% if flag?(:release) %%}{%% end %%}\n' >> src/app/plain.cr; h="$(commit rel)"; pr "non-platform flag" skip "$h"
+# Micrate's own platform paths: the SQLite run lock, the CLI wrapper and the
+# scripts the macOS job runs. A neighbor of each still skips.
+branch sqlite-lock; mkdir -p src/micrate/db; printf '# note\n' > src/micrate/db/sqlite3.cr; h="$(commit sqlite)"; pr "SQLite run lock (flock)" run "$h"
+branch pg-driver;  mkdir -p src/micrate/db; printf '# note\n' > src/micrate/db/postgres.cr; h="$(commit pg)"; pr "Postgres driver without platform code" skip "$h"
+branch wrapper;    printf '# note\n' > src/micrate-wrapper.cr; h="$(commit wrapper)"; pr "CLI wrapper" run "$h"
+branch mac-script; mkdir -p scripts; printf '# x\n' > scripts/exercise_cli.sh; h="$(commit script)"; pr "script the macOS job runs" run "$h"
+branch linux-script; mkdir -p scripts; printf '# x\n' > scripts/exercise_as_dependency.sh; h="$(commit lscript)"; pr "script only Linux runs" skip "$h"
+branch spec-only2; printf 'it "y" { }\n' >> spec/app_spec.cr; h="$(commit spec2)"
+
+pr "fork pull request" run "$h" HEAD_REPO=someone/r
+pr "missing base repo" run "$h" BASE_REPO=
+pr "malformed head sha" run "${h:0:39}"
+pr "unknown head sha" run "$(printf 'f%.0s' {1..40})"
+pr "empty path list" run "$h" MACOS_PATHS=
+pr "no changes" run "$base"
+check "workflow_dispatch" run EVENT_NAME=workflow_dispatch
+check "push to tag" run EVENT_NAME=push REF=refs/tags/v2.0.0
+check "push to release branch" run EVENT_NAME=push REF=refs/heads/release/2.0
+check "push to default branch" skip EVENT_NAME=push REF=refs/heads/main
+check "unknown event" run EVENT_NAME=merge_group
+check "no event" run EVENT_NAME=
+
+[ "$failures" -eq 0 ] || { echo "$failures failing case(s)"; exit 1; }
+echo "all cases pass"
