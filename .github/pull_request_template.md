@@ -31,7 +31,7 @@ Closes #<!-- number -->
 <!-- Each public method, setting or default that changed, and what an app must do on upgrade. "None" when nothing changed. -->
 
 ## Checklist
-- [ ] I read the issue, its comments and linked pull requests again just before opening this
+- [ ] I reread the issue, comments and linked pull requests or explained the permitted exception under Issue
 - [ ] New public methods have doc comments and full type signatures
 - [ ] The specs and `crystal-alpha tool format --check` pass in CI on this pull request
 - [ ] Dependency changes are pinned to an exact version and the lockfile carries the checksum

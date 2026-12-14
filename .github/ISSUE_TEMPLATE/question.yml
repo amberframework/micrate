@@ -1,11 +1,11 @@
-name: Question or early idea
-description: Ask how something works or discuss a proposal before opening a change request.
+name: Documentation question
+description: Report a gap in a guide after checking the support resources.
 labels: ["kind:question"]
 body:
   - type: textarea
     id: question
     attributes:
-      label: What would you like to know?
-      description: Describe your goal and what you have tried. Keep credentials and private data out of your example.
+      label: What does the guide leave unclear?
+      description: Link the guide and describe the missing step or example. Use public sample data.
     validations:
       required: true
