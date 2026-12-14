@@ -23,7 +23,7 @@ decide() { echo "$1"; exit 0; }
 
 # Platform code inside a Crystal file: an OS or architecture flag, a C
 # binding (`lib`, `fun`, `@[Link]`, LibC), in macro or runtime form.
-PLATFORM_CODE='flag\?\(\s*:?"?(darwin|macos|apple|linux|unix|win32|windows|bsd|freebsd|openbsd|netbsd|dragonfly|android|gnu|musl|aarch64|arm|x86_64|i386|bits32|bits64|wasm32|wasi|solaris)\b|^\s*lib\s+[A-Z]|@\[Link\b|\bLibC\b|^\s*fun\s+[a-z_]'
+PLATFORM_CODE='flag\?\(\s*:?"?(darwin|macos|apple|linux|unix|win32|windows|bsd|freebsd|openbsd|netbsd|dragonfly|android|gnu|musl|aarch64|arm|arm64|armhf|x86_64|i386|bits32|bits64|wasm32|wasi|solaris)\b|^\s*lib\s+[A-Z]|@\[Link\b|\bLibC\b|^\s*fun\s+[a-z_]'
 
 case "${EVENT_NAME:-}" in
   workflow_dispatch) decide run ;;

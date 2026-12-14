@@ -44,6 +44,7 @@ branch docs-only;  printf 'more\n' >> docs/guide.md;           h="$(commit docs)
 branch plain-src;  printf '# note\n' >> src/app/plain.cr;      h="$(commit plain)";     pr "source without platform code" skip "$h"
 branch flag-file;  printf '# note\n' >> src/app/darwin_only.cr; h="$(commit flag)";     pr "file with flag?(:darwin)" run "$h"
 branch flag-added; printf '{%% if flag?(:unix) %%}{%% end %%}\n' >> src/app/plain.cr; h="$(commit add)"; pr "flag?(:unix) added" run "$h"
+branch arm64-added; printf '{%% if flag?(:arm64) %%}{%% end %%}\n' >> src/app/plain.cr; h="$(commit arm64)"; pr "flag?(:arm64) added" run "$h"
 branch flag-gone;  git rm -q src/app/darwin_only.cr;           h="$(commit gone)";      pr "platform file deleted" run "$h"
 branch lib-added;  printf 'lib LibFoo\n  fun foo : Int32\nend\n' > src/app/binding.cr; h="$(commit lib)"; pr "lib binding added" run "$h"
 branch link-added; printf '@[Link("z")]\n' > src/app/linked.cr; h="$(commit link)";    pr "@[Link] added" run "$h"
