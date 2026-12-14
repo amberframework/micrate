@@ -89,7 +89,8 @@ jobs:
             ^src/micrate/db/sqlite3\.cr$
             ^src/micrate-wrapper\.cr$
             ^scripts/(install_pinned_minecart|compile_entry_points|exercise_cli|exercise_concurrent_runs)\.sh$
-        run: echo "run=$( [ "$(bash scripts/ci_macos_decision.sh)" = run ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
+        # Only an exact `skip` skips macOS; empty or failed output runs it.
+        run: if [ "$(bash scripts/ci_macos_decision.sh)" = skip ]; then echo run=false; else echo run=true; fi >> "$GITHUB_OUTPUT"
 
   macos:
     name: Specs on Apple Silicon
