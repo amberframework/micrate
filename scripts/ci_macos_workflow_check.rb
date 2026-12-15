@@ -61,6 +61,24 @@ def job_if_accepted?(file, id, condition, prerequisites = ACCEPTED_PREREQUISITES
   condition.to_s.strip == accepted_job_if(file, id, prerequisites)
 end
 
+# The jobs an entry lists that the gated job's `needs:` (a list or one name)
+# leaves out.
+def missing_needs(listed, needs)
+  listed - Array(needs)
+end
+
+# One failure name per stale entry: an entry for a workflow the check does not
+# read, or one naming no gated macOS job in its workflow.
+def stale_entry_failures(table, checked_files, seen_entries)
+  table.keys.map do |file, id|
+    if !checked_files.include?(file)
+      "accepted entry #{file} #{id} names a workflow this check reads"
+    elsif !seen_entries.include?([file, id])
+      "accepted entry #{file} #{id} names a gated macOS job in #{file}"
+    end
+  end.compact
+end
+
 def decide_step(workflow, path)
   job = workflow.fetch("jobs").fetch(DECISION_JOB) { abort "#{path}: no #{DECISION_JOB} job" }
   job.fetch("steps").find { |step| step["id"] == "decide" } || abort("#{path}: no step with id decide")
@@ -150,6 +168,22 @@ event_cases = [["pull_request", "refs/pull/1/merge", "success", "false"],
   end
 end
 
+# The two stale-entry refusals and the needs: refusal, on fixtures.
+fixture = { ["ci.yml", "kept-macos"] => %w[test], ["ci.yml", "gone-macos"] => %w[test],
+            ["gone.yml", "old-macos"] => %w[test] }
+ok.call("stale entries: a missing job and an unread workflow each fail, by name",
+        stale_entry_failures(fixture, ["ci.yml"], [["ci.yml", "kept-macos"]]) ==
+          ["accepted entry ci.yml gone-macos names a gated macOS job in ci.yml",
+           "accepted entry gone.yml old-macos names a workflow this check reads"])
+ok.call("stale entries: none when every entry's job is seen in a checked workflow",
+        stale_entry_failures(fixture.first(1).to_h, ["ci.yml"], [["ci.yml", "kept-macos"]]).empty?)
+ok.call("needs: every listed job present gives nothing missing",
+        missing_needs(%w[test test-macos], %w[macos-decision test test-macos]).empty?)
+ok.call("needs: one listed job left out is named",
+        missing_needs(%w[test test-macos], %w[macos-decision test]) == ["test-macos"])
+ok.call("needs: a one-name needs: is read as a list", missing_needs(%w[test], "test").empty?)
+ok.call("needs: an absent needs: misses every listed job", missing_needs(%w[test], nil) == ["test"])
+
 seen_entries = []
 workflows.each do |path|
   workflow = load_workflow(path)
@@ -189,7 +223,7 @@ workflows.each do |path|
     listed = ACCEPTED_PREREQUISITES.fetch([File.basename(path), id], [])
     unless listed.empty?
       ok.call("#{path}: #{id} needs every job its accepted entry lists (#{listed.join(', ')})",
-              (listed - Array(job["needs"])).empty?)
+              missing_needs(listed, job["needs"]).empty?)
     end
     ok.call("#{path}: #{id} runs when the decision says run, or fails on a release event",
             job_if_accepted?(File.basename(path), id, job["if"]))
@@ -211,15 +245,8 @@ workflows.each do |path|
   end
 end
 checked_files = workflows.map { |path| File.basename(path) }
-ACCEPTED_PREREQUISITES.each_key do |file, id|
-  # Every workflow that runs the decision is checked, so an entry for any other
-  # file (deleted, renamed, or one that gates no macOS job) is stale.
-  unless checked_files.include?(file)
-    ok.call("accepted entry #{file} #{id} names a workflow this check reads", false)
-    next
-  end
-
-  ok.call("accepted entry #{file} #{id} names a gated macOS job in #{file}", seen_entries.include?([file, id]))
-end
+# Every workflow that runs the decision is checked, so an entry for any other
+# file (deleted, renamed, or one that gates no macOS job) is stale.
+stale_entry_failures(ACCEPTED_PREREQUISITES, checked_files, seen_entries).each { |name| ok.call(name, false) }
 abort "#{failures.size} workflow check(s) failed" unless failures.empty?
 puts "workflow checks pass"
