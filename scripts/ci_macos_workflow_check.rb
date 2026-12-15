@@ -10,10 +10,30 @@ require "open3"
 require "tmpdir"
 
 DECISION_JOB = "macos-decision"
-JOB_CONDITION = "needs.#{DECISION_JOB}.result != 'success' || needs.#{DECISION_JOB}.outputs.run == 'true'"
+RELEASE_EVENT = "github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || " \
+                "startsWith(github.ref, 'refs/heads/release/')"
+# A macOS job runs when the decision says run, or when the decision job did not
+# succeed on a release event. A failed decision never sends a pull request or a
+# default-branch push to macOS.
+JOB_CONDITION = "(needs.#{DECISION_JOB}.outputs.run == 'true' || " \
+                "needs.#{DECISION_JOB}.result != 'success' && (#{RELEASE_EVENT}))"
 DECIDE_ENV = { "EVENT_NAME" => "${{ github.event_name }}", "REF" => "${{ github.ref }}" }.freeze
 
-def load_workflow(path) = YAML.safe_load(File.read(path), aliases: true)
+def load_workflow(path)
+  YAML.safe_load(File.read(path), aliases: true)
+end
+
+# Evaluates JOB_CONDITION itself (GitHub's && binds tighter than ||, as Ruby's
+# does) for one event, ref, decision result and decision output.
+def job_condition_holds?(event, ref, result, run)
+  expression = JOB_CONDITION
+               .gsub("needs.#{DECISION_JOB}.outputs.run", run.inspect)
+               .gsub("needs.#{DECISION_JOB}.result", result.inspect)
+               .gsub("github.event_name", event.inspect)
+               .gsub("github.ref", ref.inspect)
+               .gsub(/startsWith\(("[^"]*"), '([^']*)'\)/) { "#{Regexp.last_match(1)}.start_with?('#{Regexp.last_match(2)}')" }
+  eval(expression) # a fixed expression whose inputs are string literals
+end
 
 def decide_step(workflow, path)
   job = workflow.fetch("jobs").fetch(DECISION_JOB) { abort "#{path}: no #{DECISION_JOB} job" }
@@ -26,6 +46,24 @@ abort "usage: ci_macos_workflow_check.rb WORKFLOW..." if workflows.empty?
 failures = []
 ok = ->(name, condition) { condition ? puts("ok   #{name}") : (failures << name; puts("FAIL #{name}")) }
 
+# The job condition per event: event, ref, decision result, decision output, runs macOS.
+[["pull_request", "refs/pull/1/merge", "success", "false", false],
+ ["pull_request", "refs/pull/1/merge", "failure", "", false],
+ ["pull_request", "refs/pull/1/merge", "cancelled", "", false],
+ ["push", "refs/heads/main", "failure", "", false],
+ ["push", "refs/heads/master", "success", "false", false],
+ ["schedule", "refs/heads/main", "failure", "", false],
+ ["push", "refs/heads/release/1.0", "success", "false", false],
+ ["pull_request", "refs/pull/1/merge", "success", "true", true],
+ ["workflow_dispatch", "refs/heads/main", "success", "true", true],
+ ["workflow_dispatch", "refs/heads/main", "failure", "", true],
+ ["push", "refs/tags/v1.0.0", "failure", "", true],
+ ["push", "refs/heads/release/1.0", "failure", "", true]].each do |event, ref, result, run, expected|
+  got = job_condition_holds?(event, ref, result, run)
+  ok.call("job condition: #{event} #{ref}, decision #{result} run=#{run.inspect} #{expected ? 'runs' : 'skips'} macOS",
+          got == expected)
+end
+
 workflows.each do |path|
   workflow = load_workflow(path)
   jobs = workflow.fetch("jobs")
@@ -35,10 +73,11 @@ workflows.each do |path|
                                                          !Array(triggers.dig("push", "tags")).empty?)
   ok.call("#{path}: workflow_dispatch is a trigger", triggers.key?("workflow_dispatch"))
 
-  # The Decide step reads the event and the ref, and only an exact `skip` skips; anything else runs.
+  # The Decide step reads the event and the ref, and accepts only `run` or `skip`; anything else fails it.
   step = decide_step(workflow, path)
   ok.call("#{path}: Decide step passes EVENT_NAME and REF", step.fetch("env", {}) == DECIDE_ENV)
-  { "skip" => "false", "run" => "true", "" => "true", "garbage" => "true", :crash => "true" }.each do |output, expected|
+  { "skip" => "false", "run" => "true", "" => "(step failed)", "garbage" => "(step failed)",
+    :crash => "(step failed)" }.each do |output, expected|
     Dir.mktmpdir do |dir|
       Dir.mkdir(File.join(dir, "scripts"))
       script = output == :crash ? "exit 3\n" : "printf '%s\\n' '#{output}'\n"
@@ -46,7 +85,7 @@ workflows.each do |path|
       out = File.join(dir, "out")
       _, status = Open3.capture2e({ "GITHUB_OUTPUT" => out }, "bash", "-e", "-c", step.fetch("run"), chdir: dir)
       got = status.success? && File.exist?(out) ? File.read(out)[/^run=(\w+)$/, 1] : "(step failed)"
-      ok.call("#{path}: decision output #{output.inspect} gives run=#{expected}", got == expected)
+      ok.call("#{path}: decision output #{output.inspect} gives #{expected.start_with?("(") ? expected : "run=#{expected}"}", got == expected)
     end
   end
 
@@ -59,7 +98,8 @@ workflows.each do |path|
   ok.call("#{path}: at least one macOS job is gated", !macos_jobs.empty?)
   macos_jobs.each do |id, job|
     ok.call("#{path}: #{id} runs on macOS", [job["runs-on"], job["strategy"]].to_s.match?(/macos/i))
-    ok.call("#{path}: #{id} runs when the decision says run or fails", job["if"].to_s.include?(JOB_CONDITION))
+    ok.call("#{path}: #{id} runs when the decision says run, or fails on a release event",
+            job["if"].to_s.start_with?("${{ !cancelled() && ") && job["if"].to_s.end_with?(" #{JOB_CONDITION} }}"))
   end
   ok.call("#{path}: gate runs always", gate["if"].to_s.include?("always()"))
   ok.call("#{path}: gate needs every gated job", (macos_jobs.keys + [DECISION_JOB]).all? { |id| Array(gate["needs"]).include?(id) })
