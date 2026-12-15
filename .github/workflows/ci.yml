@@ -52,9 +52,8 @@ jobs:
       - name: Run specs
         run: crystal spec
 
-  # macOS runs on a pull request only when it changes platform-specific code;
-  # tags, release/** branches and manual runs get the full macOS suite.
-  # scripts/ci_macos_decision.sh holds the rules, and its test runs first.
+  # macOS runs only at release time (tags, release/** branches, manual runs)
+  # until our own macOS test VMs take over; scripts/ci_macos_decision.sh decides.
   macos-decision:
     name: Decide whether macOS runs
     runs-on: ubuntu-24.04
@@ -65,8 +64,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
-          filter: blob:none
       - name: Test the macOS decision
         run: bash scripts/ci_macos_decision_test.sh
       - name: Decide
@@ -74,28 +71,20 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
-          BASE_REPO: ${{ github.repository }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          # Platform-specific paths (extended regular expressions, one per line). Errs wide.
-          # Beyond the shared lines: the SQLite run lock (flock), the wrapper that
-          # finds and execs the compiled CLI, and the shell scripts the macOS job runs.
-          MACOS_PATHS: |
-            ^\.github/workflows/
-            ^scripts/ci_macos_decision
-            ^shard\.(yml|lock)$
-            \.(c|h|m|mm|swift|s|S)$
-            ^src/micrate/db/sqlite3\.cr$
-            ^src/micrate-wrapper\.cr$
-            ^scripts/(install_pinned_minecart|compile_entry_points|exercise_cli|exercise_concurrent_runs)\.sh$
-        # Only an exact `skip` skips macOS; empty or failed output runs it.
-        run: if [ "$(bash scripts/ci_macos_decision.sh)" = skip ]; then echo run=false; else echo run=true; fi >> "$GITHUB_OUTPUT"
+        # Only `run` or `skip` is accepted; anything else fails this job, and a
+        # failed decision runs macOS only on a release event.
+        run: |
+          decision="$(bash scripts/ci_macos_decision.sh)"
+          case "$decision" in
+            run) echo run=true >> "$GITHUB_OUTPUT" ;;
+            skip) echo run=false >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::unexpected macOS decision: $decision"; exit 1 ;;
+          esac
 
   macos:
     name: Specs on Apple Silicon
     needs: macos-decision
-    if: ${{ !cancelled() && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
+    if: ${{ !cancelled() && (needs.macos-decision.outputs.run == 'true' || needs.macos-decision.result != 'success' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/'))) }}
     runs-on: macos-15
     timeout-minutes: 30
     steps:
