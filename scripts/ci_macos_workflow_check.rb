@@ -1,15 +1,17 @@
 # frozen_string_literal: true
 
 # Checks the workflow side of the macOS decision, which the shell test of
-# scripts/ci_macos_decision.sh cannot see.
-#   ruby scripts/ci_macos_workflow_check.rb paths WORKFLOW...  # prints MACOS_PATHS (all must agree)
-#   ruby scripts/ci_macos_workflow_check.rb check WORKFLOW...  # checks the wiring, exits 1 on a failure
+# scripts/ci_macos_decision.sh cannot see: the release triggers, the Decide
+# step, and that every macOS job waits on the decision and reports through
+# the macOS gate job.
+#   ruby scripts/ci_macos_workflow_check.rb WORKFLOW...  # exits 1 on a failure
 require "yaml"
 require "open3"
 require "tmpdir"
 
 DECISION_JOB = "macos-decision"
 JOB_CONDITION = "needs.#{DECISION_JOB}.result != 'success' || needs.#{DECISION_JOB}.outputs.run == 'true'"
+DECIDE_ENV = { "EVENT_NAME" => "${{ github.event_name }}", "REF" => "${{ github.ref }}" }.freeze
 
 def load_workflow(path) = YAML.safe_load(File.read(path), aliases: true)
 
@@ -18,20 +20,8 @@ def decide_step(workflow, path)
   job.fetch("steps").find { |step| step["id"] == "decide" } || abort("#{path}: no step with id decide")
 end
 
-def paths_of(path)
-  decide_step(load_workflow(path), path).dig("env", "MACOS_PATHS").to_s.lines.map(&:strip).reject(&:empty?)
-end
-
-command, *workflows = ARGV
-abort "usage: ci_macos_workflow_check.rb paths|check WORKFLOW..." if workflows.empty?
-lists = workflows.map { |path| paths_of(path) }
-abort "MACOS_PATHS differ between #{workflows.join(' and ')}" unless lists.uniq.size == 1
-abort "MACOS_PATHS is empty in #{workflows.first}" if lists.first.empty?
-if command == "paths"
-  puts lists.first
-  exit 0
-end
-abort "usage: ci_macos_workflow_check.rb paths|check WORKFLOW..." unless command == "check"
+workflows = ARGV
+abort "usage: ci_macos_workflow_check.rb WORKFLOW..." if workflows.empty?
 
 failures = []
 ok = ->(name, condition) { condition ? puts("ok   #{name}") : (failures << name; puts("FAIL #{name}")) }
@@ -45,8 +35,9 @@ workflows.each do |path|
                                                          !Array(triggers.dig("push", "tags")).empty?)
   ok.call("#{path}: workflow_dispatch is a trigger", triggers.key?("workflow_dispatch"))
 
-  # The Decide step: only an exact `skip` skips; anything else runs.
+  # The Decide step reads the event and the ref, and only an exact `skip` skips; anything else runs.
   step = decide_step(workflow, path)
+  ok.call("#{path}: Decide step passes EVENT_NAME and REF", step.fetch("env", {}) == DECIDE_ENV)
   { "skip" => "false", "run" => "true", "" => "true", "garbage" => "true", :crash => "true" }.each do |output, expected|
     Dir.mktmpdir do |dir|
       Dir.mkdir(File.join(dir, "scripts"))
