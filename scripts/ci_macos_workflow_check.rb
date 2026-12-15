@@ -24,7 +24,8 @@ JOB_IF = "${{ !cancelled() && #{JOB_CONDITION} }}"
 # job id, each with those earlier jobs in the order the `if:` names them. Such a
 # job's `if:` must be exactly JOB_IF with `needs.<job>.result == 'success' && `
 # for each, so changing, dropping or adding a clause in the workflow fails the
-# check, and so does an entry whose job no longer exists in its workflow.
+# check, and so does an entry whose job no longer exists in a workflow this
+# check reads, or whose listed jobs are missing from that job's `needs:`.
 ACCEPTED_PREREQUISITES = {}.freeze
 DECIDE_ENV = { "EVENT_NAME" => "${{ github.event_name }}", "REF" => "${{ github.ref }}" }.freeze
 
@@ -119,6 +120,8 @@ event_cases = [["pull_request", "refs/pull/1/merge", "success", "false"],
     entry = accepted_job_if(file, id, table)
     name = "accepted entry #{file} #{id} (#{listed.join(', ')})"
     ok.call("#{name}: its exact if: is accepted", job_if_accepted?(file, id, entry, table))
+    ok.call("#{name}: its exact if: with surrounding whitespace is accepted", job_if_accepted?(file, id, " #{entry}\n", table))
+    ok.call("#{name}: an empty if: is refused", !job_if_accepted?(file, id, "", table))
     ok.call("#{name}: refused for the same job in another workflow", !job_if_accepted?("other.yml", id, entry, table))
     ok.call("#{name}: refused for another job in its workflow", !job_if_accepted?(file, "#{id}-other", entry, table))
     ok.call("#{name}: plain JOB_IF is refused", !job_if_accepted?(file, id, JOB_IF, table))
@@ -183,6 +186,11 @@ workflows.each do |path|
   macos_jobs.each do |id, job|
     ok.call("#{path}: #{id} runs on macOS", [job["runs-on"], job["strategy"]].to_s.match?(/macos/i))
     seen_entries << [File.basename(path), id]
+    listed = ACCEPTED_PREREQUISITES.fetch([File.basename(path), id], [])
+    unless listed.empty?
+      ok.call("#{path}: #{id} needs every job its accepted entry lists (#{listed.join(', ')})",
+              (listed - Array(job["needs"])).empty?)
+    end
     ok.call("#{path}: #{id} runs when the decision says run, or fails on a release event",
             job_if_accepted?(File.basename(path), id, job["if"]))
   end
@@ -204,7 +212,12 @@ workflows.each do |path|
 end
 checked_files = workflows.map { |path| File.basename(path) }
 ACCEPTED_PREREQUISITES.each_key do |file, id|
-  next unless checked_files.include?(file)
+  # Every workflow that runs the decision is checked, so an entry for any other
+  # file (deleted, renamed, or one that gates no macOS job) is stale.
+  unless checked_files.include?(file)
+    ok.call("accepted entry #{file} #{id} names a workflow this check reads", false)
+    next
+  end
 
   ok.call("accepted entry #{file} #{id} names a gated macOS job in #{file}", seen_entries.include?([file, id]))
 end
