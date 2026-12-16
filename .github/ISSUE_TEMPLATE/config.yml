@@ -8,7 +8,7 @@ contact_links:
     about: Report it privately through GitHub's private vulnerability reporting, as SECURITY.md describes. Never in a public issue.
   - name: Ask a question or float an early idea
     url: https://github.com/amberframework/amber/discussions
-    about: Questions and ideas that are not yet an agreed change. Open an issue once there is a defect or an agreed change.
+    about: Questions and ideas that are not yet an agreed change. Open an issue once there is a defect or an agreed change, or use the Documentation question form for a gap in a guide.
   - name: Amber on Discord
     url: https://discord.gg/vwvP5zakSn
     about: Chat with the Amber community.

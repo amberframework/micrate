@@ -19,4 +19,4 @@ Every dependency, tool and action is pinned to an exact version and checked agai
 
 ## Questions
 
-Ask in [Discord](https://discord.gg/vwvP5zakSn) or [Discussions](https://github.com/amberframework/amber/discussions). Security problems go to [private vulnerability reporting](https://github.com/amberframework/micrate/security/advisories/new), never to a public issue.
+Ask in [Discord](https://discord.gg/vwvP5zakSn) or [Discussions](https://github.com/amberframework/amber/discussions). One kind of question is an issue: a gap in a Micrate guide (a missing step or example) goes to the [Documentation question](https://github.com/amberframework/micrate/issues/new?template=question.yml) form. Security problems go to [private vulnerability reporting](https://github.com/amberframework/micrate/security/advisories/new), never to a public issue.
