@@ -78,7 +78,7 @@ module Micrate
 
       with_migration_lock(db) do |connection|
         current = dbversion(connection)
-        target = all_migrations.keys.sort!.last
+        target = Micrate.sort_versions_by_moment(all_migrations.keys).last
         migrate(all_migrations, current, target, connection)
       end
     end
@@ -149,12 +149,13 @@ module Micrate
       raise MissingMigrationFile.new(current.to_i64) unless all_migrations.has_key?(current)
 
       list_of_applied_versions = Micrate.extract_applied_versions(get_versions_last_first_order(db))
-      list_of_earlier_applied_versions = list_of_applied_versions.select { |version| version < current }
-      list_of_earlier_applied_versions.max? || 0_i64
+      moment_of_current = Micrate.version_with_milliseconds(current.to_i64)
+      list_of_earlier_applied_versions = list_of_applied_versions.select { |version| Micrate.version_with_milliseconds(version) < moment_of_current }
+      list_of_earlier_applied_versions.max_by? { |version| Micrate.version_with_milliseconds(version) } || 0_i64
     end
 
     private def migrate(all_migrations : Hash(Int, Migration), current : Int, target : Int, db)
-      direction = current < target ? :forward : :backwards
+      direction = Micrate.version_with_milliseconds(current.to_i64) < Micrate.version_with_milliseconds(target.to_i64) ? :forward : :backwards
 
       status = migration_status(all_migrations.values, db)
       plan = Micrate.migration_plan(status, current, target, direction)

@@ -70,19 +70,52 @@ SELECT 1;
     default_runner.migration_status(db)
   end
 
+  # Where `version_with_milliseconds` looks for a version it cannot read.
+  HISTORY_TABLE_NAME = "micrate_db_version"
+
+  # The moment a version names, written with milliseconds, so versions of
+  # either length compare by time:
+  #
+  # ```
+  # Micrate.version_with_milliseconds(20220906195432)    # => 20220906195432000
+  # Micrate.version_with_milliseconds(20220907021800909) # => 20220907021800909
+  # Micrate.version_with_milliseconds(0)                 # => 0, nothing applied
+  # ```
+  #
+  # Micrate keeps each version as it is written (that is the value stored in
+  # the history table) and uses this only to order and compare versions.
+  # Raises `InvalidMigrationVersion` for any other length.
+  def self.version_with_milliseconds(version : Int64) : Int64
+    return 0_i64 if version == 0
+
+    case version.to_s.size
+    when 14 then version * 1000
+    when 17 then version
+    else
+      raise InvalidMigrationVersion.new(version.to_s, HISTORY_TABLE_NAME)
+    end
+  end
+
+  # `versions` in the order of the moments they name, earliest first.
+  def self.sort_versions_by_moment(versions : Enumerable(Int64)) : Array(Int64)
+    versions.to_a.sort_by! { |version| version_with_milliseconds(version) }
+  end
+
   private def self.verify_unordered_migrations(current, status : Hash(Int, Bool))
-    migrations = status.select { |version, is_applied| !is_applied && version < current }
+    moment_of_current = version_with_milliseconds(current.to_i64)
+    migrations = status.select { |version, is_applied| !is_applied && version_with_milliseconds(version.to_i64) < moment_of_current }
       .keys
 
     if !migrations.empty?
-      raise UnorderedMigrationsException.new(migrations)
+      raise UnorderedMigrationsException.new(sort_versions_by_moment(migrations.map(&.to_i64)))
     end
   end
 
   def self.previous_version(current, all_versions)
-    all_previous = all_versions.select { |version| version < current }
+    moment_of_current = version_with_milliseconds(current.to_i64)
+    all_previous = all_versions.select { |version| version_with_milliseconds(version.to_i64) < moment_of_current }
     if !all_previous.empty?
-      return all_previous.max
+      return all_previous.max_by { |version| version_with_milliseconds(version.to_i64) }
     end
 
     if all_versions.includes? current
@@ -95,17 +128,23 @@ SELECT 1;
     end
   end
 
-  # Raises `DuplicateMigrationVersion` when two files carry the same version.
+  # Every migration file, keyed by its version as written, in the order of the
+  # moments the versions name.
+  #
+  # Raises `InvalidMigrationVersion` for a file whose version is not 14 or 17
+  # digits, and `DuplicateMigrationVersion` when two files name the same
+  # moment, including a 14-digit version and the 17-digit version with `000`
+  # milliseconds (`20220906195432` and `20220906195432000`).
   def self.migrations_by_version
     list_of_migrations = Dir.entries(migrations_dir)
       .select { |name| File.file? File.join(migrations_dir, name) }
       .select { |name| /^\d+.+\.sql$/ =~ name }
-      .sort!
       .map { |name| Migration.from_file(name) }
+      .sort_by! { |migration| {version_with_milliseconds(migration.version), migration.name} }
 
-    list_of_migrations.group_by(&.version).each do |version, list_of_migrations_with_this_version|
-      if list_of_migrations_with_this_version.size > 1
-        raise DuplicateMigrationVersion.new(version, list_of_migrations_with_this_version.map(&.name))
+    list_of_migrations.group_by { |migration| version_with_milliseconds(migration.version) }.each do |_moment, list_of_migrations_at_this_moment|
+      if list_of_migrations_at_this_moment.size > 1
+        raise DuplicateMigrationVersion.new(list_of_migrations_at_this_moment.first.version, list_of_migrations_at_this_moment.map(&.name))
       end
     end
 
@@ -120,18 +159,26 @@ SELECT 1;
     migration_plan(status, current, target, direction)
   end
 
+  # The versions to run, in the order to run them, to move from `current` to
+  # `target`. Versions are compared by the moment they name, so 14-digit and
+  # 17-digit versions interleave by time.
   def self.migration_plan(all_versions : Hash(Int, Bool), current : Int, target : Int, direction)
     verify_unordered_migrations(current, all_versions)
 
+    moment_of_current = version_with_milliseconds(current.to_i64)
+    moment_of_target = version_with_milliseconds(target.to_i64)
+    list_of_versions = all_versions.keys.sort_by { |version| version_with_milliseconds(version.to_i64) }
+
     if direction == :forward
-      all_versions.keys
-        .sort!
-        .select { |v| v > current && v <= target }
+      list_of_versions.select do |version|
+        moment = version_with_milliseconds(version.to_i64)
+        moment > moment_of_current && moment <= moment_of_target
+      end
     else
-      all_versions.keys
-        .sort!
-        .reverse!
-        .select { |v| v <= current && v > target }
+      list_of_versions.reverse!.select do |version|
+        moment = version_with_milliseconds(version.to_i64)
+        moment <= moment_of_current && moment > moment_of_target
+      end
     end
   end
 
