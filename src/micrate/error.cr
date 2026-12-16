@@ -56,8 +56,10 @@ module Micrate
     end
   end
 
-  # Raised when two migration files carry the same version. Only one of them
-  # could be recorded in the history table, so the other would never run.
+  # Raised when two migration files name the same moment: the same version,
+  # or a 14-digit version and a 17-digit version whose milliseconds are `000`
+  # (`20220906195432` and `20220906195432000`). Only one of them could run
+  # first, so Micrate leaves the choice to a person.
   class DuplicateMigrationVersion < Error
     getter migration_version : Int64
     getter list_of_file_names : Array(String)
@@ -65,6 +67,23 @@ module Micrate
     def initialize(@migration_version : Int64, @list_of_file_names : Array(String))
       super("Migrations #{list_of_file_names.join(" and ")} share version #{migration_version}. " \
             "Rename one of them so each has its own version")
+    end
+  end
+
+  # Raised when a migration version is not a 14-digit timestamp
+  # (`YYYYMMDDHHMMSS`, what `micrate scaffold` writes) or a 17-digit one that
+  # adds milliseconds (`YYYYMMDDHHMMSSmmm`). Micrate orders migrations by the
+  # moment their version names, and it cannot read a moment from any other
+  # length. `found_in` is the file name, or the history table for a version
+  # already recorded there.
+  class InvalidMigrationVersion < Error
+    getter written_version : String
+    getter found_in : String
+
+    def initialize(@written_version : String, @found_in : String)
+      super("#{found_in} carries version #{written_version.inspect} (#{written_version.size} characters). " \
+            "A migration version is a 14-digit timestamp (YYYYMMDDHHMMSS, as `micrate scaffold` writes it) " \
+            "or a 17-digit one with milliseconds (YYYYMMDDHHMMSSmmm)")
     end
   end
 

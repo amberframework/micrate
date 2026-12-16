@@ -135,15 +135,35 @@ module Micrate
         "End the statement with a semicolon, or close '#{SQL_CMD_PREFIX}StatementBegin' with '#{SQL_CMD_PREFIX}StatementEnd'")
     end
 
+    # Reads the migration in `file_name`, a file in `Micrate.migrations_dir`
+    # whose name starts with its version and an underscore.
+    #
+    # Raises `InvalidMigrationVersion`, naming the file, when the version is not
+    # a 14-digit or a 17-digit timestamp.
     def self.from_file(file_name : String)
       full_path = File.join(Micrate.migrations_dir, file_name)
-      version = file_name.split("_")[0].to_i64
-      new(version, file_name, File.read(full_path))
+      new(version_in_file_name(file_name), file_name, File.read(full_path))
     end
 
-    def self.from_version(version)
-      file_name = Dir.entries(Micrate.migrations_dir).find(&.starts_with?(version.to_s))
-      raise MigrationNotFound.new(version.to_i64) unless file_name
+    # The version `file_name` starts with: everything before the first
+    # underscore, which must be 14 or 17 digits (a minus sign or any other
+    # character is refused). `Int64` matches the history table's signed
+    # `BIGINT` column; see `Micrate.version_with_milliseconds`.
+    def self.version_in_file_name(file_name : String) : Int64
+      written_version = file_name.split("_", 2).first
+      unless written_version.matches?(/\A[1-9]\d{13}(?:\d{3})?\z/)
+        raise InvalidMigrationVersion.new(written_version, file_name)
+      end
+
+      written_version.to_i64
+    end
+
+    # The migration whose file name carries exactly `version`. A 14-digit
+    # version does not find the 17-digit file that starts with the same digits.
+    def self.from_version(version : Int64) : Migration
+      prefix = "#{version}_"
+      file_name = Dir.entries(Micrate.migrations_dir).find(&.starts_with?(prefix))
+      raise MigrationNotFound.new(version) unless file_name
 
       self.from_file(file_name)
     end

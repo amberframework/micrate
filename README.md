@@ -47,7 +47,11 @@ It is inspired by [goose](https://bitbucket.org/liamstask/goose/), and some code
 
 ## Command line
 
-To create a new migration use the `scaffold` subcommand. For example, `micrate scaffold add_users_table` will create a new SQL migration file with a name such as `db/migrations/20160524162446_add_users_table.sql` with a timestamp prefix. The following template is from `master`. Release 0.15.1 generates the section headers without the placeholder statements.
+To create a new migration use the `scaffold` subcommand. For example, `micrate scaffold add_users_table` will create a new SQL migration file with a name such as `db/migrations/20160524162446_add_users_table.sql` with a timestamp prefix (a 14-digit version, `YYYYMMDDHHMMSS`).
+
+A migration version is the timestamp before the first underscore, 14 digits (`YYYYMMDDHHMMSS`) or 17 digits with milliseconds (`YYYYMMDDHHMMSSmmm`, which older amber_cli releases wrote). Micrate orders migrations by the moment their version names, so the two lengths can sit side by side: `20220906195432_a.sql` runs before `20220907021800909_b.sql`. A version already recorded in `micrate_db_version` keeps the value it was recorded with.
+
+The following template is from `master`. Release 0.15.1 generates the section headers without the placeholder statements.
 
 ```sql
 -- +micrate Up
@@ -175,10 +179,13 @@ Every error Micrate raises about migrations inherits from `Micrate::Error`,
 
 Micrate also stops, before changing anything, when:
 
-- two migration files carry the same version (`Micrate::DuplicateMigrationVersion`
-  names both files), which happens when two branches each add a migration in
-  the same second. Rename the file whose version is not yet in
+- two migration files carry the same version, or name the same moment
+  (`20220906195432` and `20220906195432000`), which happens when two branches
+  each add a migration in the same second (`Micrate::DuplicateMigrationVersion`
+  names both files). Rename the file whose version is not yet in
   `micrate_db_version`, so the one that already ran keeps its history;
+- a migration file's version is not 14 or 17 digits
+  (`Micrate::InvalidMigrationVersion` names the file);
 - `down` or `redo` is asked to roll back a version whose file is gone
   (`Micrate::MissingMigrationFile`).
 
