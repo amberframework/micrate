@@ -1,5 +1,5 @@
 name: Documentation question
-description: Report a gap in a guide after checking the support resources.
+description: Report a missing step or example in a Micrate guide. Ask every other question in Discord or Discussions.
 labels: ["kind:question"]
 body:
   - type: textarea
