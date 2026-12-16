@@ -31,6 +31,34 @@ Spectator.describe Micrate do
       end
     end
 
+    context "just past the boundary: a negative version whose text is 14 characters" do
+      it "raises InvalidMigrationVersion naming the history table" do
+        error = error_raised_by(Micrate::InvalidMigrationVersion) { Micrate.version_with_milliseconds(-2022090619543_i64) }
+
+        expect(error.written_version).to eq("-2022090619543")
+        expect(error.found_in).to eq("micrate_db_version")
+      end
+    end
+
+    context "just past the boundary: one below the smallest 14-digit and one above the largest 17-digit version" do
+      it "raises InvalidMigrationVersion" do
+        [9_999_999_999_999_i64, 100_000_000_000_000_000_i64].each do |version|
+          error = error_raised_by(Micrate::InvalidMigrationVersion) { Micrate.version_with_milliseconds(version) }
+
+          expect(error.written_version).to eq(version.to_s)
+        end
+      end
+    end
+
+    context "at the boundary: the smallest and largest 14-digit and 17-digit versions" do
+      it "reads each" do
+        expect(Micrate.version_with_milliseconds(10_000_000_000_000_i64)).to eq(10_000_000_000_000_000_i64)
+        expect(Micrate.version_with_milliseconds(99_999_999_999_999_i64)).to eq(99_999_999_999_999_000_i64)
+        expect(Micrate.version_with_milliseconds(10_000_000_000_000_000_i64)).to eq(10_000_000_000_000_000_i64)
+        expect(Micrate.version_with_milliseconds(99_999_999_999_999_999_i64)).to eq(99_999_999_999_999_999_i64)
+      end
+    end
+
     context "just past the boundary: 13, 15, 16 and 18 digits" do
       it "raises InvalidMigrationVersion naming the history table" do
         [2022090619543_i64, 202209061954320_i64, 2022090619543200_i64, 202209061954320000_i64].each do |version|
@@ -169,6 +197,19 @@ Spectator.describe Micrate do
     end
   end
 
+  describe "Migration.version_in_file_name" do
+    context "just past the boundary: a minus sign before 13 digits" do
+      it "raises InvalidMigrationVersion naming the file" do
+        error = error_raised_by(Micrate::InvalidMigrationVersion) do
+          Micrate::Migration.version_in_file_name("-2022090619543_test_table_1.sql")
+        end
+
+        expect(error.written_version).to eq("-2022090619543")
+        expect(error.found_in).to eq("-2022090619543_test_table_1.sql")
+      end
+    end
+  end
+
   describe "Migration.from_version" do
     it "finds the file with exactly that version, not a 17-digit file starting with the same digits" do
       with_a_temporary_project do |_runner, _database|
@@ -235,11 +276,15 @@ Spectator.describe Micrate::Runner do
       end
     end
 
-    it "rolls back from a 14-digit version to the 17-digit version applied before it" do
+    it "redoes a 14-digit version applied after a 17-digit one, then rolls it back to the 17-digit version" do
       with_a_temporary_project do |runner, database|
         write_named_migration("20220907021800909_create_test_3.sql")
         write_named_migration("20220908195432_test_table_1.sql")
         runner.up(database)
+
+        runner.redo(database)
+        expect(runner.dbversion(database)).to eq(20220908195432_i64)
+        expect(list_of_recorded_versions(database)).to eq([20220907021800909_i64, 20220908195432_i64, 20220908195432_i64])
 
         runner.down(database)
 

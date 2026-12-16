@@ -73,6 +73,12 @@ SELECT 1;
   # Where `version_with_milliseconds` looks for a version it cannot read.
   HISTORY_TABLE_NAME = "micrate_db_version"
 
+  # Versions of 14 digits (`YYYYMMDDHHMMSS`), what `micrate scaffold` writes.
+  FOURTEEN_DIGIT_VERSIONS = 10_000_000_000_000_i64..99_999_999_999_999_i64
+
+  # Versions of 17 digits (`YYYYMMDDHHMMSSmmm`, with milliseconds).
+  SEVENTEEN_DIGIT_VERSIONS = 10_000_000_000_000_000_i64..99_999_999_999_999_999_i64
+
   # The moment a version names, written with milliseconds, so versions of
   # either length compare by time:
   #
@@ -84,16 +90,18 @@ SELECT 1;
   #
   # Micrate keeps each version as it is written (that is the value stored in
   # the history table) and uses this only to order and compare versions.
-  # Raises `InvalidMigrationVersion` for any other length.
+  # Raises `InvalidMigrationVersion` for any other value, a negative one
+  # included.
+  #
+  # Versions are `Int64`, not unsigned: `version_id` in the history table is
+  # a signed `BIGINT` on every database Micrate supports, and the driver
+  # reads it as `Int64`. The ranges below refuse every negative value.
   def self.version_with_milliseconds(version : Int64) : Int64
     return 0_i64 if version == 0
+    return version * 1000 if FOURTEEN_DIGIT_VERSIONS.includes?(version)
+    return version if SEVENTEEN_DIGIT_VERSIONS.includes?(version)
 
-    case version.to_s.size
-    when 14 then version * 1000
-    when 17 then version
-    else
-      raise InvalidMigrationVersion.new(version.to_s, HISTORY_TABLE_NAME)
-    end
+    raise InvalidMigrationVersion.new(version.to_s, HISTORY_TABLE_NAME)
   end
 
   # `versions` in the order of the moments they name, earliest first.
@@ -111,18 +119,21 @@ SELECT 1;
     end
   end
 
-  def self.previous_version(current, all_versions)
-    moment_of_current = version_with_milliseconds(current.to_i64)
-    all_previous = all_versions.select { |version| version_with_milliseconds(version.to_i64) < moment_of_current }
+  # The version before `current` by the moment each names, `0` when `current`
+  # is the earliest. Raises `NoPreviousVersion` when `current` is not one of
+  # `all_versions`.
+  def self.previous_version(current : Int64, all_versions : Enumerable(Int64)) : Int64
+    moment_of_current = version_with_milliseconds(current)
+    all_previous = all_versions.select { |version| version_with_milliseconds(version) < moment_of_current }
     if !all_previous.empty?
-      return all_previous.max_by { |version| version_with_milliseconds(version.to_i64) }
+      return all_previous.max_by { |version| version_with_milliseconds(version) }
     end
 
     if all_versions.includes? current
       # the given version is (likely) valid but we didn't find
       # anything before it.
       # return value must reflect that no migrations have been applied.
-      0
+      0_i64
     else
       raise NoPreviousVersion.new
     end

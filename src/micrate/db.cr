@@ -144,7 +144,7 @@ module Micrate
     # so an applied version whose file is gone is still counted.
     private def version_to_return_to(current : Int, all_migrations : Hash(Int64, Migration), db)
       # With nothing applied, `previous_version` raises as it always has.
-      return Micrate.previous_version(current, all_migrations.keys) if current == 0
+      return Micrate.previous_version(current.to_i64, all_migrations.keys) if current == 0
 
       raise MissingMigrationFile.new(current.to_i64) unless all_migrations.has_key?(current)
 

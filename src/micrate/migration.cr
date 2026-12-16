@@ -146,7 +146,9 @@ module Micrate
     end
 
     # The version `file_name` starts with: everything before the first
-    # underscore, which must be 14 or 17 digits.
+    # underscore, which must be 14 or 17 digits (a minus sign or any other
+    # character is refused). `Int64` matches the history table's signed
+    # `BIGINT` column; see `Micrate.version_with_milliseconds`.
     def self.version_in_file_name(file_name : String) : Int64
       written_version = file_name.split("_", 2).first
       unless written_version.matches?(/\A[1-9]\d{13}(?:\d{3})?\z/)
@@ -158,10 +160,10 @@ module Micrate
 
     # The migration whose file name carries exactly `version`. A 14-digit
     # version does not find the 17-digit file that starts with the same digits.
-    def self.from_version(version)
+    def self.from_version(version : Int64) : Migration
       prefix = "#{version}_"
       file_name = Dir.entries(Micrate.migrations_dir).find(&.starts_with?(prefix))
-      raise MigrationNotFound.new(version.to_i64) unless file_name
+      raise MigrationNotFound.new(version) unless file_name
 
       self.from_file(file_name)
     end
