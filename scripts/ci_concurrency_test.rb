@@ -4,7 +4,7 @@ require "minitest/autorun"
 require "yaml"
 
 class CiConcurrencyTest < Minitest::Test
-  WORKFLOWS = %w[ci].freeze
+  WORKFLOWS = %w[ci coverage].freeze
 
   # Accept only this small expression grammar. Capture both predicates so the
   # cases exercise the workflow's actual event, numeric threshold and key.
