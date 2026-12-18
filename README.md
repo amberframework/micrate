@@ -202,6 +202,8 @@ statement. Outside quotes they start a comment, as in SQL.
 
 Micrate follows [Amber's contributor process](.github/CONTRIBUTING.md). Discuss your plan on the issue and link it from your pull request. [Questions and help](.github/SUPPORT.md) go to Discord or Discussions, and [security problems](.github/SECURITY.md) go to private reporting.
 
+Line coverage of `src/` is measured with kcov on Linux in CI (`scripts/coverage.sh`). `.coverage-floor` holds the floor: a pull request that drops coverage below it fails, and one that raises coverage may raise the floor.
+
 ## Contributors
 
 - [juanedi](https://github.com/juanedi) - creator
