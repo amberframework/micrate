@@ -68,5 +68,11 @@ jobs:
       - name: Install dependencies from the committed lock
         run: minecart install --frozen --skip-postinstall --skip-executables --skip-ai-docs --skip-ai-assistant
 
+      - name: Check the coverage scripts' formatting
+        run: crystal tool format --check scripts/coverage_report.cr
+
+      - name: Test the coverage scripts
+        run: scripts/coverage_test.sh
+
       - name: Measure line coverage and check the floor
         run: scripts/coverage.sh
