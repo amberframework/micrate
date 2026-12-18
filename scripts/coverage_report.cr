@@ -3,7 +3,12 @@
 # committed in .coverage-floor.
 #
 #   crystal run scripts/coverage_report.cr -- COVERAGE_JSON [FLOOR_FILE]
+#       [--within PREFIX] [--outside PREFIX]
 #   crystal run scripts/coverage_report.cr -- --self-test
+#
+# --within keeps only the files under PREFIX and --outside drops them (paths
+# relative to the repository root, such as src/amber_lsp/), so one kcov run
+# can hold two floors.
 #
 # Exit status: 0 at or above the floor, 1 below it, 2 for unreadable input.
 # On GitHub Actions the report is also added to the job summary.
@@ -76,6 +81,14 @@ module CoverageReport
       covered_lines * 100.0 / total_lines
     end
 
+    def select_files(within : String?, outside : String?) : CoverageSummary
+      selected = list_of_files.select do |covered_file|
+        path = CoverageReport.relative_path(covered_file.file)
+        (within.nil? || path.starts_with?(within)) && (outside.nil? || !path.starts_with?(outside))
+      end
+      CoverageSummary.new(selected)
+    end
+
     def list_of_lowest_files(limit : UInt8) : Array(CoveredFile)
       list_of_files.sort_by { |covered_file| {covered_file.percent_covered, -covered_file.uncovered_lines.to_i64} }.first(limit)
     end
@@ -106,9 +119,9 @@ module CoverageReport
     path.starts_with?(root) ? path[root.size..] : path
   end
 
-  def self.report(summary : CoverageSummary, floor : Float64?, floor_path : String?) : String
+  def self.report(summary : CoverageSummary, scope : String, floor : Float64?, floor_path : String?) : String
     String.build do |report|
-      report << "## Line coverage of src/\n\n"
+      report << "## Line coverage of " << scope << "\n\n"
       report << "**" << summary.percent_covered.round(2) << "%** (" << summary.covered_lines << " of " << summary.total_lines << " lines)"
       if floor && floor_path
         report << ", floor " << floor << "% in `" << floor_path << "`"
@@ -122,13 +135,28 @@ module CoverageReport
 
   def self.run(arguments : Array(String)) : Int32
     return SelfTest.run if arguments == ["--self-test"]
-    coverage_path = arguments[0]? || raise InputError.new("usage: coverage_report.cr COVERAGE_JSON [FLOOR_FILE]")
-    summary = CoverageSummary.from_json(File.read(coverage_path))
-    raise InputError.new("#{coverage_path} lists no files: kcov saw no line of src/") if summary.list_of_files.empty?
-    floor_path = arguments[1]?
+    within = nil.as(String?)
+    outside = nil.as(String?)
+    list_of_positional_arguments = [] of String
+    remaining = arguments.each
+    while (argument = remaining.next).is_a?(String)
+      if argument == "--within" || argument == "--outside"
+        prefix = remaining.next
+        raise InputError.new("#{argument} needs a path prefix") unless prefix.is_a?(String)
+        argument == "--within" ? (within = prefix) : (outside = prefix)
+      else
+        list_of_positional_arguments << argument
+      end
+    end
+    coverage_path = list_of_positional_arguments[0]? || raise InputError.new("usage: coverage_report.cr COVERAGE_JSON [FLOOR_FILE] [--within PREFIX] [--outside PREFIX]")
+    summary = CoverageSummary.from_json(File.read(coverage_path)).select_files(within, outside)
+    scope = within || "src/"
+    scope += " outside #{outside}" if outside
+    raise InputError.new("#{coverage_path} lists no files in #{scope}: kcov saw none of its lines") if summary.list_of_files.empty?
+    floor_path = list_of_positional_arguments[1]?
     floor = floor_path ? read_floor(File.read(floor_path)) : nil
 
-    text = report(summary, floor, floor_path)
+    text = report(summary, scope, floor, floor_path)
     STDOUT.puts text
     if summary_path = ENV["GITHUB_STEP_SUMMARY"]?
       File.write(summary_path, text, mode: "a")
@@ -181,6 +209,10 @@ module CoverageReport
       check.call("kcov's string and number counts are both read", summary.covered_lines == 4 && summary.total_lines == 5)
       check.call("the total is computed from the files", summary.percent_covered == 80.0)
       check.call("the lowest-covered file comes first", summary.list_of_lowest_files(1_u8).first.file == "/r/src/a.cr")
+      inside_lsp = summary.select_files("/r/src/b", nil)
+      check.call("--within keeps only the files under the prefix", inside_lsp.list_of_files.map(&.file) == ["/r/src/b.cr"])
+      outside_lsp = summary.select_files(nil, "/r/src/b")
+      check.call("--outside drops the files under the prefix", outside_lsp.list_of_files.map(&.file) == ["/r/src/a.cr"])
       check.call("an empty file counts as covered", CoveredFile.new("x", 0_u32, 0_u32).percent_covered == 100.0)
 
       list_of_failures.each { |description| STDERR.puts "self-test failed: #{description}" }
