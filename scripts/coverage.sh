@@ -81,6 +81,7 @@ list_of_entries=()
 list_of_group_sizes=()
 for group in "${list_of_groups[@]}"; do
   read -r -a list_of_spec_files <<<"$group"
+  [ "${#list_of_spec_files[@]}" -gt 0 ] || { echo "coverage: no spec files to measure" >&2; exit 64; }
   entry_text=""
   for spec_file in "${list_of_spec_files[@]}"; do
     [ -f "$spec_file" ] || { echo "coverage: no spec file $spec_file" >&2; exit 64; }
