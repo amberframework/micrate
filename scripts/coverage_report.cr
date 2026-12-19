@@ -131,9 +131,10 @@ module CoverageReport
     end
   end
 
-  # Tenths are counted with a small allowance, so that 54.3 stored as a binary
-  # fraction (54.29999...) still counts as 543 tenths.
-  TENTH_ALLOWANCE = 1e-9
+  # Added before a percentage is cut down to tenths or hundredths, so that a
+  # value such as 54.3 stored as a binary fraction (54.29999...) still counts
+  # as 543 tenths or 5430 hundredths.
+  BINARY_FRACTION_ALLOWANCE = 1e-9
 
   # Reads a floor written with one decimal place, 0.0 to 100.0.
   def self.read_floor(text : String) : Float64
@@ -144,18 +145,18 @@ module CoverageReport
   # Tells whether a coverage meets a floor: a floor of 54.3 holds while the coverage
   # is 54.3 or higher, compared in tenths.
   def self.meets_floor?(percent_covered : Float64, floor : Float64) : Bool
-    (percent_covered * 10 + TENTH_ALLOWANCE).floor >= (floor * 10).round
+    (percent_covered * 10 + BINARY_FRACTION_ALLOWANCE).floor >= (floor * 10).round
   end
 
   # Returns *percent_covered* cut down to hundredths, the precision every
-  # message prints, so a printed number never rounds up past a floor.
+  # message prints, so a printed number never shows more coverage than was measured.
   def self.hundredths(percent_covered : Float64) : Float64
-    (percent_covered * 100 + TENTH_ALLOWANCE).floor / 100
+    (percent_covered * 100 + BINARY_FRACTION_ALLOWANCE).floor / 100
   end
 
   # Returns the floor a measurement supports: its percentage cut down to one decimal.
   def self.floor_for(percent_covered : Float64) : Float64
-    (percent_covered * 10 + TENTH_ALLOWANCE).floor / 10
+    (percent_covered * 10 + BINARY_FRACTION_ALLOWANCE).floor / 10
   end
 
   # Returns the path relative to the current folder, or the path unchanged
@@ -291,6 +292,8 @@ module CoverageReport
       check.call("a floor of 100.0 is missed by 99.99", !CoverageReport.meets_floor?(99.99, 100.0))
       check.call("the supported floor cuts down, never up", CoverageReport.floor_for(54.38) == 54.3)
       check.call("printed percentages cut down, never up", CoverageReport.hundredths(94.299) == 94.29)
+      check.call("no coverage prints as 0.0", CoverageReport.hundredths(0.0) == 0.0)
+      check.call("full coverage prints as 100.0", CoverageReport.hundredths(100.0) == 100.0)
 
       # The floor file.
       check.call("the smallest floor 0.0 is read", CoverageReport.read_floor("0.0\n") == 0.0)
@@ -338,23 +341,29 @@ module CoverageReport
         floor_path = File.join(scratch, "floor")
         File.write(coverage_path, %({"files": [{"file": "#{Dir.current}/src/x.cr", "covered_lines": "543", "total_lines": "1000"}]}))
         quiet = IO::Memory.new
+        # Runs the report and tells whether it exited with *status* and wrote
+        # *reason* to its error output.
+        exits_with = ->(arguments : Array(String), status : Int32, reason : String) do
+          captured_errors = IO::Memory.new
+          CoverageReport.run(arguments, quiet, captured_errors, nil) == status && captured_errors.to_s.includes?(reason)
+        end
         File.write(floor_path, "54.3\n")
         check.call("a run at the floor exits 0", CoverageReport.run([coverage_path, floor_path], quiet, quiet, nil) == EXIT_AT_OR_ABOVE)
         File.write(floor_path, "54.4\n")
-        check.call("a run one tenth below the floor exits 1", CoverageReport.run([coverage_path, floor_path], quiet, quiet, nil) == EXIT_BELOW_FLOOR)
+        check.call("a run one tenth below the floor exits 1", exits_with.call([coverage_path, floor_path], EXIT_BELOW_FLOOR, "is below the floor of 54.4%"))
         File.write(floor_path, "54.30\n")
-        check.call("a run with a malformed floor exits 2", CoverageReport.run([coverage_path, floor_path], quiet, quiet, nil) == EXIT_UNUSABLE_INPUT)
-        check.call("a run with a missing floor file exits 2", CoverageReport.run([coverage_path, File.join(scratch, "absent")], quiet, quiet, nil) == EXIT_UNUSABLE_INPUT)
-        check.call("a run whose scope holds no file exits 2", CoverageReport.run([coverage_path, "--within", "src/none/"], quiet, quiet, nil) == EXIT_UNUSABLE_INPUT)
+        check.call("a run with a malformed floor exits 2", exits_with.call([coverage_path, floor_path], EXIT_UNUSABLE_INPUT, "coverage_report: the floor must be"))
+        check.call("a run with a missing floor file exits 2", exits_with.call([coverage_path, File.join(scratch, "absent")], EXIT_UNUSABLE_INPUT, File.join(scratch, "absent")))
+        check.call("a run whose scope holds no file exits 2", exits_with.call([coverage_path, "--within", "src/none/"], EXIT_UNUSABLE_INPUT, "lists no files in"))
         File.write(coverage_path, %({"files": [{"file": "x", "covered_lines": 2, "total_lines": 1}]}))
-        check.call("a run with impossible counts exits 2", CoverageReport.run([coverage_path], quiet, quiet, nil) == EXIT_UNUSABLE_INPUT)
+        check.call("a run with impossible counts exits 2", exits_with.call([coverage_path], EXIT_UNUSABLE_INPUT, "2 covered lines of 1"))
         summary_file = File.join(scratch, "summary.md")
         File.write(coverage_path, %({"files": [{"file": "#{Dir.current}/src/x.cr", "covered_lines": "543", "total_lines": "1000"}]}))
         CoverageReport.run([coverage_path], quiet, quiet, summary_file)
         check.call("a run appends its report to the summary path it is given", File.read(summary_file).includes?("543 of 1000 lines"))
         check.call("an empty summary path is ignored", CoverageReport.run([coverage_path], quiet, quiet, "") == EXIT_AT_OR_ABOVE)
         File.write(coverage_path, "{")
-        check.call("a run with broken JSON exits 2", CoverageReport.run([coverage_path], quiet, quiet, nil) == EXIT_UNUSABLE_INPUT)
+        check.call("a run with broken JSON exits 2", exits_with.call([coverage_path], EXIT_UNUSABLE_INPUT, "coverage_report: Unexpected token"))
       ensure
         FileUtils.rm_rf(scratch)
       end
